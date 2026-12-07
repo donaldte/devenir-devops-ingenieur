@@ -1,0 +1,5 @@
+#!/bin/sh
+# Au premier démarrage, chaque machine crée SES clés d'hôte : deux machines n'ont jamais la même.
+set -e
+[ -s /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A
+exec /usr/sbin/sshd -D -e

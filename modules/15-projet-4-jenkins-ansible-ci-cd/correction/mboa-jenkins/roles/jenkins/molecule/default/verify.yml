@@ -1,0 +1,51 @@
+- name: Vérifier Jenkins comme un navigateur le ferait
+  hosts: all
+  become: true
+  vars:
+    dossier: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    domaine: jenkins.test.formationdevops.xyz
+  tasks:
+    - name: Java lit le keystore
+      ansible.builtin.command: keytool -list -keystore /var/lib/jenkins/jenkins.p12 -storepass keystore-de-test
+      register: jenkins_keystore
+      changed_when: false
+
+    - name: Il contient la clé et le certificat de Jenkins
+      ansible.builtin.assert:
+        that: "'jenkins, ' in jenkins_keystore.stdout and 'PrivateKeyEntry' in jenkins_keystore.stdout"
+
+    - name: Le certificat de l'autorité de test
+      ansible.builtin.copy:
+        src: "{{ dossier }}/ca-test.crt"
+        dest: /tmp/ca-test.crt
+        mode: "0644"
+
+    - name: Le nom de Jenkins mène au conteneur
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "127.0.0.1 {{ domaine }}"
+        unsafe_writes: true  # /etc/hosts est monté par Docker : on écrit en place
+
+    - name: HTTPS, certificat vérifié, et connexion avec le compte admin
+      ansible.builtin.uri:
+        url: "https://{{ domaine }}:8443/whoAmI/api/json"
+        ca_path: /tmp/ca-test.crt
+        url_username: admin
+        url_password: mot-de-passe-de-test
+        force_basic_auth: true
+      register: jenkins_moi
+      until: jenkins_moi.status == 200
+      retries: 12
+      delay: 10
+
+    - name: Jenkins nous reconnaît
+      ansible.builtin.assert:
+        that:
+          - jenkins_moi.json.authenticated
+          - jenkins_moi.json.name == "admin"
+
+    - name: Sans mot de passe, on n'entre pas (403)
+      ansible.builtin.uri:
+        url: "https://{{ domaine }}:8443/manage/"
+        ca_path: /tmp/ca-test.crt
+        status_code: 403

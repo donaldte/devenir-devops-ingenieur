@@ -1,0 +1,29 @@
+---
+# site.yml : l'état voulu des machines de Mboa Market.
+- name: Les machines de Mboa Market
+  hosts: all
+  become: true
+  roles:
+    - durcissement
+    - docker
+  tasks:
+    - name: Le dossier de Mboa Market
+      ansible.builtin.file:
+        path: /etc/mboa
+        state: directory
+        mode: "0755"
+
+    - name: Le message d'accueil
+      ansible.builtin.copy:
+        dest: /etc/motd
+        content: |
+          Bonjour {{ inventory_hostname }}, cette machine est gérée par Ansible.
+          Mboa Market · {{ env_nom }}
+        mode: "0644"
+
+    - name: Le jeton de l'API, lisible par root seulement
+      ansible.builtin.copy:
+        dest: /etc/mboa/api.env
+        content: "MBOA_JETON={{ mboa_jeton }}\n"
+        mode: "0600"
+      no_log: true

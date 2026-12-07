@@ -1,0 +1,10 @@
+# Le message d'accueil des trois machines (OPS-1005), idempotent : copy décrit le fichier entier.
+- name: Le message d'accueil
+  hosts: all
+  become: true
+  tasks:
+    - name: Le message de bienvenue, une seule fois
+      ansible.builtin.copy:
+        dest: /etc/motd
+        content: "Bienvenue sur {{ inventory_hostname }}, une machine de Mboa Market\n"
+        mode: "0644"

@@ -1,0 +1,44 @@
+# autorite.yml : l'autorité de certification de Mboa Market, créée une fois, sur centrale.
+#   ansible-playbook autorite.yml
+#   ansible-vault encrypt pki/mboa-ca.key      tout de suite : la clé ne part jamais en clair dans Git
+- name: L'autorité de certification de Mboa Market
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: L'autorité existe-t-elle déjà ?
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/pki/mboa-ca.key"
+      register: autorite_cle
+
+    - name: Elle existe, on n'y touche pas (une nouvelle rendrait tous les certificats faux)
+      ansible.builtin.meta: end_play
+      when: autorite_cle.stat.exists
+
+    - name: Sa clé privée
+      community.crypto.openssl_privatekey:
+        path: "{{ playbook_dir }}/pki/mboa-ca.key"
+        mode: "0600"
+
+    - name: Sa demande de certificat
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ playbook_dir }}/pki/mboa-ca.key"
+        common_name: Mboa Market CA
+        use_common_name_for_san: false
+        basic_constraints:
+          - "CA:TRUE"
+        basic_constraints_critical: true
+        key_usage:
+          - keyCertSign
+          - cRLSign
+        key_usage_critical: true
+      register: autorite_csr
+      changed_when: false
+
+    - name: Son certificat, signé par elle-même, pour 10 ans
+      community.crypto.x509_certificate:
+        path: "{{ playbook_dir }}/pki/mboa-ca.crt"
+        csr_content: "{{ autorite_csr.csr }}"
+        privatekey_path: "{{ playbook_dir }}/pki/mboa-ca.key"
+        provider: selfsigned
+        selfsigned_not_after: +3650d

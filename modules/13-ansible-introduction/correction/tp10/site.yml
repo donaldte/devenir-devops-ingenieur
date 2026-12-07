@@ -1,0 +1,45 @@
+# site.yml : l'état voulu des machines de Mboa Market.
+- name: Les bases, sur toutes les machines
+  hosts: all
+  become: true
+  tasks:
+    - name: L'outil htop
+      ansible.builtin.apt:
+        name: htop
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Le dossier de Mboa Market
+      ansible.builtin.file:
+        path: /opt/mboa
+        state: directory
+        mode: "0755"
+
+    - name: Le dossier de la configuration
+      ansible.builtin.file:
+        path: /etc/mboa
+        state: directory
+        mode: "0755"
+
+    - name: La configuration, avec le port du groupe
+      ansible.builtin.copy:
+        dest: /etc/mboa/app.conf
+        content: "port={{ port_app }}\n"
+        mode: "0644"
+
+- name: La page d'accueil, sur les serveurs web
+  hosts: web
+  become: true
+  tasks:
+    - name: Le dossier du site
+      ansible.builtin.file:
+        path: /var/www/mboa
+        state: directory
+        mode: "0755"
+
+    - name: La page, différente sur chaque serveur
+      ansible.builtin.template:
+        src: templates/index.html.j2
+        dest: /var/www/mboa/index.html
+        mode: "0644"

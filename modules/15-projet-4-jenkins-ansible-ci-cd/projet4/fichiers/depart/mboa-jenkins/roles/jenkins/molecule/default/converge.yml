@@ -1,0 +1,21 @@
+- name: Java et Jenkins, comme en production
+  hosts: all
+  become: true
+  vars:
+    dossier: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    java_packages:
+      - openjdk-25-jre-headless
+    jenkins_domaine: jenkins.test.formationdevops.xyz
+    jenkins_admin_mot_de_passe: mot-de-passe-de-test
+    jenkins_keystore_mot_de_passe: keystore-de-test
+    jenkins_ca_certificat: "{{ lookup('ansible.builtin.file', dossier ~ '/ca-test.crt') }}"
+    jenkins_ca_cle: "{{ lookup('ansible.builtin.file', dossier ~ '/ca-test.key') }}"
+    jenkins_ouvrir_pare_feu: false
+  pre_tasks:
+    - name: La liste des paquets, à jour (le rôle Java ne le fait pas)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+  roles:
+    - geerlingguy.java
+    - jenkins

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Les tickets du TP 10 à chaque connexion (posé par tp/tp10/installer.sh).
+[ -x /usr/local/lib/labo-tp10/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp10/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp10/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp10/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 10%b · Ansible : inventaires, playbooks, idempotence\n' "$cyan" "$gras" "$fin"
+printf '  %b──────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-1001|★  |L'inventaire : trois machines, deux groupes
+OPS-1002|★  |Le premier playbook : site.yml
+OPS-1003|★★ |Une page par serveur web (un template)
+OPS-1004|★★ |Les variables de groupe
+OPS-1005|★★ |L'idempotence : un deuxième passage ne change rien
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier  : %bless /srv/mboamarket/tickets/tp10.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/tp10%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier tp10%b\n' "$gras" "$fin"

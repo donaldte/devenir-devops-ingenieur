@@ -1,0 +1,61 @@
+# Le certificat de jenkins.<nom>.formationdevops.xyz, signé par l'autorité de Mboa Market,
+# rangé avec sa clé dans un keystore PKCS#12 que Java lit.
+- name: Le dossier du certificat
+  ansible.builtin.file:
+    path: /etc/jenkins
+    state: directory
+    mode: "0755"
+
+- name: La clé privée de Jenkins (elle ne quitte jamais la machine)
+  community.crypto.openssl_privatekey:
+    path: /etc/jenkins/jenkins.key
+    mode: "0600"
+
+- name: La demande de certificat
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: /etc/jenkins/jenkins.key
+    common_name: "{{ jenkins_domaine }}"
+    subject_alt_name:
+      - "DNS:{{ jenkins_domaine }}"
+    extended_key_usage:
+      - serverAuth
+  register: jenkins_csr
+  changed_when: false
+
+- name: Le certificat en place, s'il y en a un
+  ansible.builtin.slurp:
+    src: /etc/jenkins/jenkins.crt
+  register: jenkins_certificat_actuel
+  failed_when: false
+
+- name: Le certificat, signé par l'autorité, sur le contrôleur (sa clé ne voyage pas)
+  community.crypto.x509_certificate_pipe:
+    content: "{{ jenkins_certificat_actuel.content | default('') | b64decode or omit }}"
+    csr_content: "{{ jenkins_csr.csr }}"
+    provider: ownca
+    ownca_content: "{{ jenkins_ca_certificat }}"
+    ownca_privatekey_content: "{{ jenkins_ca_cle }}"
+    ownca_not_after: +365d
+  delegate_to: localhost
+  become: false
+  register: jenkins_certificat
+  no_log: true
+
+- name: Le certificat, posé sur la machine
+  ansible.builtin.copy:
+    content: "{{ jenkins_certificat.certificate }}"
+    dest: /etc/jenkins/jenkins.crt
+    mode: "0644"
+
+- name: Le keystore de Jenkins (PKCS#12)
+  community.crypto.openssl_pkcs12:
+    path: /var/lib/jenkins/jenkins.p12
+    privatekey_path: /etc/jenkins/jenkins.key
+    certificate_path: /etc/jenkins/jenkins.crt
+    friendly_name: jenkins
+    passphrase: "{{ jenkins_keystore_mot_de_passe }}"
+    owner: jenkins
+    group: jenkins
+    mode: "0600"
+  no_log: true
+  notify: Redémarrer Jenkins

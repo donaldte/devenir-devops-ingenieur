@@ -1,0 +1,13 @@
+# Ce que le projet prend sur Galaxy : ansible-galaxy install -r requirements.yml
+collections:
+  - name: community.crypto      # clés, certificats, keystore
+    version: 3.6.0
+  - name: community.general     # le pare-feu (ufw)
+    version: 13.5.2
+  - name: community.docker      # Molecule
+    version: 5.4.1
+  - name: ansible.posix         # Molecule
+    version: 2.2.2
+
+roles:
+  - name: geerlingguy.java      # Java, par Jeff Geerling

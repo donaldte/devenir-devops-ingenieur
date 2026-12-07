@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# labo-verifier projet4 : vérifie le projet 4 (mboa-jenkins : ton Jenkins en HTTPS, avec Ansible et GitHub).
+#   sudo labo-verifier projet4           le détail, étape par étape
+#   sudo labo-verifier projet4 --court   une ligne pour « tp.sh notes » : projet4 3/7 P4-01=ok …
+#
+# Il ne change rien : il lit ~/mboa-jenkins, regarde Jenkins sur la machine et lui parle en HTTPS.
+# Il n'affiche jamais un mot de passe, et ne déchiffre rien.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier projet4" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-projet4
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le projet 4 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+DEPOT="$MAISON/mboa-jenkins"
+DOMAINE="jenkins.$ELEVE.$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)"
+
+# --------------------------------------------------------------- outils
+g() { git -c safe.directory='*' -C "$DEPOT" "$@" 2> /dev/null; }
+chiffre() { head -n 1 "$1" 2> /dev/null | grep -q '^\$ANSIBLE_VAULT'; }
+manque() { # manque FICHIER… : le premier qui n'existe pas dans le dépôt
+	local f
+	for f in "$@"; do
+		[ -f "$DEPOT/$f" ] || {
+			printf '%s' "$f"
+			return 0
+		}
+	done
+	return 1
+}
+code_https() { curl -sk -o /dev/null -w '%{http_code}' --max-time 15 "https://127.0.0.1:8443$1"; }
+
+# --------------------------------------------------------------- les étapes
+verifier_01() { # Ansible et Galaxy
+	if [ ! -d "$DEPOT" ]; then
+		pourquoi="~/mboa-jenkins n'existe pas : sudo labo-reinitialiser projet4"
+		return 1
+	fi
+	if [ ! -x "$MAISON/ansible-venv/bin/ansible-playbook" ]; then
+		pourquoi="Ansible n'est pas dans ~/ansible-venv : l'étape 1, python3 -m venv ~/ansible-venv, puis pip install"
+		return 1
+	fi
+	if [ ! -d "$DEPOT/galaxy/geerlingguy.java" ]; then
+		pourquoi="le rôle Java n'est pas téléchargé : cd ~/mboa-jenkins && ansible-galaxy install -r requirements.yml"
+		return 1
+	fi
+	if ! awk '/name: *geerlingguy.java/ { r = 1; next } r && /version:/ { v = 1 } r && /name:/ { r = 0 } END { exit !v }' "$DEPOT/requirements.yml"; then
+		pourquoi="requirements.yml : écris la version de geerlingguy.java (ansible-galaxy role list -p galaxy)"
+		return 1
+	fi
+}
+
+verifier_02() { # La clé d'Ansible, et la machine dans les inventaires
+	local publique
+	if [ ! -f "$MAISON/.ssh/ansible_ed25519" ] || [ ! -f "$MAISON/.ssh/ansible_ed25519.pub" ]; then
+		pourquoi="la clé d'Ansible manque : ssh-keygen -t ed25519 -N \"\" -C ansible@$ELEVE -f ~/.ssh/ansible_ed25519"
+		return 1
+	fi
+	if [ "$(stat -c '%a' "$MAISON/.ssh/ansible_ed25519")" != 600 ]; then
+		pourquoi="la clé privée doit être en 600 : chmod 600 ~/.ssh/ansible_ed25519"
+		return 1
+	fi
+	publique=$(awk '{ print $2 }' "$MAISON/.ssh/ansible_ed25519.pub")
+	if ! grep -qF "$publique" "$MAISON/.ssh/authorized_keys" 2> /dev/null; then
+		pourquoi="la clé d'Ansible n'ouvre pas ton compte : cat ~/.ssh/ansible_ed25519.pub >> ~/.ssh/authorized_keys"
+		return 1
+	fi
+	if grep -qs "IP_DE_TA_MACHINE" "$DEPOT/inventaires/preprod/hosts.ini" "$DEPOT/inventaires/prod/hosts.ini"; then
+		pourquoi="les inventaires : mets l'adresse IP de ta machine à la place de IP_DE_TA_MACHINE"
+		return 1
+	fi
+}
+
+verifier_03() { # L'autorité de certification, sa clé chiffrée
+	if [ ! -f "$DEPOT/pki/mboa-ca.crt" ] || [ ! -f "$DEPOT/pki/mboa-ca.key" ]; then
+		pourquoi="l'autorité n'existe pas : mkdir -p pki, puis ansible-playbook autorite.yml"
+		return 1
+	fi
+	if ! openssl x509 -in "$DEPOT/pki/mboa-ca.crt" -noout -text 2> /dev/null | grep -q "CA:TRUE"; then
+		pourquoi="pki/mboa-ca.crt n'est pas une autorité (CA:TRUE) : relis autorite.yml"
+		return 1
+	fi
+	if ! chiffre "$DEPOT/pki/mboa-ca.key"; then
+		pourquoi="la clé de l'autorité est en clair : ansible-vault encrypt pki/mboa-ca.key"
+		return 1
+	fi
+}
+
+verifier_04() { # Les variables et le coffre
+	if [ ! -f "$DEPOT/group_vars/all/main.yml" ] || ! grep -q "jenkins_domaine" "$DEPOT/group_vars/all/main.yml"; then
+		pourquoi="group_vars/all/main.yml : java_packages, jenkins_domaine, jenkins_message, l'autorité"
+		return 1
+	fi
+	if [ ! -f "$DEPOT/group_vars/all/vault.yml" ]; then
+		pourquoi="le coffre manque : ansible-vault create group_vars/all/vault.yml"
+		return 1
+	fi
+	if ! chiffre "$DEPOT/group_vars/all/vault.yml"; then
+		pourquoi="vault.yml est en clair : ansible-vault encrypt group_vars/all/vault.yml"
+		return 1
+	fi
+}
+
+verifier_05() { # Le rôle jenkins, et site.yml
+	local f
+	if f=$(manque roles/jenkins/defaults/main.yml roles/jenkins/tasks/main.yml roles/jenkins/tasks/certificat.yml \
+		roles/jenkins/templates/override.conf.j2 roles/jenkins/templates/admin.groovy.j2 roles/jenkins/handlers/main.yml site.yml); then
+		pourquoi="$f manque"
+		return 1
+	fi
+	if ! grep -q "geerlingguy.java" "$DEPOT/site.yml" || ! grep -qE -- "- +jenkins *$" "$DEPOT/site.yml"; then
+		pourquoi="site.yml : les rôles geerlingguy.java, puis jenkins"
+		return 1
+	fi
+}
+
+verifier_06() { # Jenkins en HTTPS, à ton nom, signé par TON autorité
+	local sortie
+	if ! dpkg-query -W -f='${Status}' jenkins 2> /dev/null | grep -q "install ok installed"; then
+		pourquoi="Jenkins n'est pas installé : ansible-playbook site.yml --ask-vault-pass"
+		return 1
+	fi
+	if ! systemctl is-active --quiet jenkins; then
+		pourquoi="Jenkins ne tourne pas : sudo systemctl status jenkins, puis sudo journalctl -u jenkins -n 50"
+		return 1
+	fi
+	if ! systemctl is-enabled --quiet jenkins; then
+		pourquoi="Jenkins ne démarre pas avec la machine : enabled: true"
+		return 1
+	fi
+	if ss -ltnpH 'sport = :8080' 2> /dev/null | grep -q '"java"'; then
+		pourquoi="Jenkins répond encore en HTTP (8080) : JENKINS_PORT=-1 dans override.conf"
+		return 1
+	fi
+	if ! ss -ltnH 'sport = :8443' 2> /dev/null | grep -q .; then
+		pourquoi="rien n'écoute sur le port 8443 : override.conf (JENKINS_HTTPS_PORT), puis le handler"
+		return 1
+	fi
+	sortie=$(timeout 15 openssl s_client -connect 127.0.0.1:8443 -servername "$DOMAINE" -verify_hostname "$DOMAINE" \
+		-CAfile "$DEPOT/pki/mboa-ca.crt" < /dev/null 2>&1)
+	if ! printf '%s' "$sortie" | grep -q "Verify return code: 0 (ok)"; then
+		pourquoi="le certificat de Jenkins n'est pas signé par TON autorité pour $DOMAINE : ansible-playbook site.yml --ask-vault-pass"
+		return 1
+	fi
+	if [ "$(code_https /login)" != 200 ]; then
+		pourquoi="la page de connexion ne répond pas 200 : Jenkins démarre encore ? (sudo journalctl -u jenkins -n 50)"
+		return 1
+	fi
+	if [ "$(code_https /manage/)" != 403 ]; then
+		pourquoi="un inconnu entre dans Jenkins sans se connecter : admin.groovy (setAllowAnonymousRead(false))"
+		return 1
+	fi
+	if ! compgen -G '/var/lib/jenkins/users/admin_*' > /dev/null; then
+		pourquoi="le compte admin n'existe pas : admin.groovy, dans /var/lib/jenkins/init.groovy.d"
+		return 1
+	fi
+}
+
+verifier_07() { # Sur GitHub : la CI et le déploiement
+	local adresse tete distant
+	if ! g rev-parse --git-dir > /dev/null; then
+		pourquoi="~/mboa-jenkins n'est pas un dépôt Git : git init -b main"
+		return 1
+	fi
+	adresse=$(g remote get-url origin)
+	case "$adresse" in
+	*github.com*) ;;
+	*)
+		pourquoi="pas de dépôt GitHub : gh repo create mboa-jenkins --private --source . --push"
+		return 1
+		;;
+	esac
+	if g ls-files | grep -q '^galaxy/'; then
+		pourquoi="galaxy/ est dans Git : il doit être dans .gitignore (git rm -r --cached galaxy)"
+		return 1
+	fi
+	if ! g ls-files --error-unmatch pki/mboa-ca.key group_vars/all/vault.yml > /dev/null; then
+		pourquoi="pki/mboa-ca.key et group_vars/all/vault.yml (chiffrés) vont dans Git : la CI et le déploiement en ont besoin"
+		return 1
+	fi
+	if [ ! -f "$DEPOT/.github/workflows/ci.yml" ] || [ ! -f "$DEPOT/.github/workflows/deploiement.yml" ]; then
+		pourquoi="les deux workflows manquent dans .github/workflows"
+		return 1
+	fi
+	tete=$(g rev-parse HEAD)
+	distant=$(g rev-parse origin/main)
+	if [ -z "$tete" ] || [ "$tete" != "$distant" ]; then
+		pourquoi="ton dernier commit n'est pas sur GitHub : git push"
+		return 1
+	fi
+	if [ -n "$(g status --porcelain)" ]; then
+		pourquoi="des changements ne sont pas commités : git add, git commit, git push"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"P4-01|★  |Ansible, et Galaxy|verifier_01"
+	"P4-02|★  |La clé d'Ansible, et ta machine qui répond|verifier_02"
+	"P4-03|★★ |L'autorité de certification, sa clé chiffrée|verifier_03"
+	"P4-04|★  |Les variables, et le coffre|verifier_04"
+	"P4-05|★★ |Le rôle jenkins, et site.yml|verifier_05"
+	"P4-06|★★ |Ton Jenkins en HTTPS, avec ton compte admin|verifier_06"
+	"P4-07|★★ |Sur GitHub : la CI, puis le déploiement|verifier_07"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre fonction <<< "$ticket"
+	pourquoi=""
+	if "$fonction"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="projet4 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sProjet 4 · mboa-jenkins : ton Jenkins en HTTPS, avec Ansible et GitHub%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes étapes en entier : less /srv/mboamarket/tickets/projet4.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

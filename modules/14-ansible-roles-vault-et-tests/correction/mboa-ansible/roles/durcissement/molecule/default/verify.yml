@@ -1,0 +1,21 @@
+---
+- name: Vérifier
+  hosts: all
+  tasks:
+    - name: La liste des paquets installés
+      ansible.builtin.package_facts:
+
+    - name: Les mises à jour automatiques sont là, telnet non
+      ansible.builtin.assert:
+        that:
+          - "'unattended-upgrades' in ansible_facts.packages"
+          - "'telnet' not in ansible_facts.packages"
+
+    - name: Lire la durée des mots de passe
+      ansible.builtin.command: grep "^PASS_MAX_DAYS" /etc/login.defs
+      register: durcissement_mots_de_passe
+      changed_when: false
+
+    - name: 90 jours au plus
+      ansible.builtin.assert:
+        that: durcissement_mots_de_passe.stdout == "PASS_MAX_DAYS   90"

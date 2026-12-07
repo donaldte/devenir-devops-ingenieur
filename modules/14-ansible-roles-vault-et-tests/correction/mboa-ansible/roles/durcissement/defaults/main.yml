@@ -1,0 +1,6 @@
+---
+# Les valeurs par défaut du rôle : on peut les changer sans toucher aux tâches.
+durcissement_paquets_interdits:
+  - telnet
+  - inetutils-telnet
+durcissement_jours_mot_de_passe: 90

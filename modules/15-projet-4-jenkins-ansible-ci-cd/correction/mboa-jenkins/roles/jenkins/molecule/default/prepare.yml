@@ -1,0 +1,32 @@
+# Une autorité de test, sans valeur, juste pour Molecule (elle disparaît avec lui).
+- name: Une autorité de certification de test
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    dossier: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+  tasks:
+    - name: Sa clé
+      community.crypto.openssl_privatekey:
+        path: "{{ dossier }}/ca-test.key"
+
+    - name: Sa demande
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ dossier }}/ca-test.key"
+        common_name: Autorité de test
+        use_common_name_for_san: false
+        basic_constraints:
+          - "CA:TRUE"
+        basic_constraints_critical: true
+        key_usage:
+          - keyCertSign
+        key_usage_critical: true
+      register: jenkins_test_csr
+      changed_when: false
+
+    - name: Son certificat
+      community.crypto.x509_certificate:
+        path: "{{ dossier }}/ca-test.crt"
+        csr_content: "{{ jenkins_test_csr.csr }}"
+        privatekey_path: "{{ dossier }}/ca-test.key"
+        provider: selfsigned

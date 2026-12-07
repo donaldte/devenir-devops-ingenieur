@@ -1,0 +1,104 @@
+# Le déploiement, à la main : Actions → Déploiement → Run workflow, puis les machines.
+name: Déploiement
+
+on:
+  workflow_dispatch:
+    inputs:
+      environnement:
+        description: "L'environnement"
+        type: choice
+        options: [preprod, prod]
+        default: preprod
+      machines:
+        description: "Les machines : des noms ou des adresses IP, séparés par des virgules (all : toutes)"
+        required: true
+        default: all
+      essai:
+        description: "Essai seulement (--check --diff) : rien ne change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Un seul déploiement à la fois.
+concurrency:
+  group: deploiement
+
+jobs:
+  jenkins:
+    name: Jenkins
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Les outils
+        run: pip install ansible-core==2.21.7 cryptography==50.0.2
+
+      - name: Les collections et le rôle de Galaxy
+        run: ansible-galaxy install -r requirements.yml
+
+      - name: La clé d'Ansible, ses empreintes, le mot de passe du coffre
+        env:
+          CLE_SSH: ${{ secrets.ANSIBLE_SSH_KEY }}
+          EMPREINTES: ${{ secrets.SSH_KNOWN_HOSTS }}
+          COFFRE: ${{ secrets.VAULT_PASSWORD }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$CLE_SSH" > ~/.ssh/ansible_ed25519
+          printf '%s\n' "$EMPREINTES" > ~/.ssh/known_hosts
+          printf '%s\n' "$COFFRE" > ~/.coffre
+          chmod 600 ~/.ssh/ansible_ed25519 ~/.ssh/known_hosts ~/.coffre
+
+      - name: Les machines visées
+        id: cible
+        env:
+          ENVIRONNEMENT: ${{ inputs.environnement }}
+          MACHINES: ${{ inputs.machines }}
+        run: |
+          case "$ENVIRONNEMENT" in preprod | prod) ;; *) echo "::error::environnement inconnu"; exit 1 ;; esac
+          inventaire="inventaires/$ENVIRONNEMENT/hosts.ini"
+          if [ "$MACHINES" = all ]; then
+            mapfile -t noms < <(awk '!/^#/ && /ansible_host=/ {print $1}' "$inventaire")
+          else
+            noms=()
+            for m in $(echo "$MACHINES" | tr ',' ' '); do
+              nom=$(awk -v m="$m" '$1 == m || $2 == "ansible_host=" m {print $1}' "$inventaire")
+              if [ -z "$nom" ]; then
+                echo "::error::« $m » n'est pas dans $inventaire"
+                exit 1
+              fi
+              noms+=("$nom")
+            done
+          fi
+          limite=$(IFS=,; echo "${noms[*]}")
+          echo "Machines visées : $limite"
+          echo "limite=$limite" >> "$GITHUB_OUTPUT"
+
+      - name: ansible-playbook
+        env:
+          ENVIRONNEMENT: ${{ inputs.environnement }}
+          LIMITE: ${{ steps.cible.outputs.limite }}
+          ESSAI: ${{ inputs.essai }}
+        run: |
+          options=(-i "inventaires/$ENVIRONNEMENT" --limit "$LIMITE" --vault-password-file ~/.coffre)
+          if [ "$ESSAI" = true ]; then options+=(--check --diff); fi
+          ansible-playbook site.yml "${options[@]}"
+
+      - name: Les adresses
+        if: success() && !inputs.essai
+        env:
+          LIMITE: ${{ steps.cible.outputs.limite }}
+        run: |
+          echo "## Jenkins est prêt (${{ inputs.environnement }})" >> "$GITHUB_STEP_SUMMARY"
+          for nom in $(echo "$LIMITE" | tr ',' ' '); do
+            echo "- https://jenkins.$nom.formationdevops.xyz:8443" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Rien ne reste sur le runner
+        if: always()
+        run: rm -f ~/.ssh/ansible_ed25519 ~/.coffre

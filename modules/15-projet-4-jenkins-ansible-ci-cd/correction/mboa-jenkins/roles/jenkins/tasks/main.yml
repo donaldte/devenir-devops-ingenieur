@@ -1,0 +1,98 @@
+# Jenkins LTS, avec la méthode officielle (jenkins.io), en HTTPS et avec un compte admin.
+- name: Ce dont Jenkins et nos modules ont besoin
+  ansible.builtin.apt:
+    name:
+      - fontconfig
+      - python3-cryptography
+    state: present
+    update_cache: true
+
+- name: La clé du dépôt de Jenkins
+  ansible.builtin.get_url:
+    url: https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+    dest: /etc/apt/keyrings/jenkins-keyring.asc
+    mode: "0644"
+
+- name: Le dépôt de Jenkins LTS
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/jenkins.list
+    content: "deb [signed-by=/etc/apt/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/\n"
+    mode: "0644"
+  register: jenkins_depot
+
+- name: En essai (--check), une machine sans le dépôt de Jenkins s'arrête ici
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and jenkins_depot is changed
+
+- name: Jenkins
+  ansible.builtin.apt:
+    name: jenkins
+    state: present
+    update_cache: true
+
+- name: Le certificat et le keystore
+  ansible.builtin.import_tasks: certificat.yml
+
+- name: Le dossier des scripts de démarrage
+  ansible.builtin.file:
+    path: /var/lib/jenkins/init.groovy.d
+    state: directory
+    owner: jenkins
+    group: jenkins
+    mode: "0750"
+
+- name: Le compte admin, créé à chaque démarrage
+  ansible.builtin.template:
+    src: admin.groovy.j2
+    dest: /var/lib/jenkins/init.groovy.d/admin.groovy
+    owner: jenkins
+    group: jenkins
+    mode: "0600"
+  no_log: true
+  notify: Redémarrer Jenkins
+
+- name: Le dossier des réglages du service
+  ansible.builtin.file:
+    path: /etc/systemd/system/jenkins.service.d
+    state: directory
+    mode: "0755"
+
+- name: HTTPS seulement, avec le keystore, sans l'assistant
+  ansible.builtin.template:
+    src: override.conf.j2
+    dest: /etc/systemd/system/jenkins.service.d/override.conf
+    mode: "0600"
+  no_log: true
+  notify: Redémarrer Jenkins
+
+- name: Le pare-feu est-il là ?
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: jenkins_ufw
+
+- name: Le port de Jenkins, ouvert (une règle de plus, rien d'autre)
+  community.general.ufw:
+    rule: allow
+    port: "{{ jenkins_port }}"
+    proto: tcp
+    comment: Jenkins
+  when: jenkins_ouvrir_pare_feu and jenkins_ufw.stat.exists
+
+- name: Jenkins tourne, et démarre avec la machine
+  ansible.builtin.systemd_service:
+    name: jenkins
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Les redémarrages en attente, maintenant
+  ansible.builtin.meta: flush_handlers
+
+- name: Jenkins est prêt
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ jenkins_port }}/login"
+    validate_certs: false
+  register: jenkins_pret
+  until: jenkins_pret.status == 200
+  retries: 30
+  delay: 10

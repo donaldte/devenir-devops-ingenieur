@@ -1,0 +1,10 @@
+---
+driver:
+  name: docker
+platforms:
+  - name: ubuntu
+    image: ubuntu:24.04
+    pre_build_image: false
+ansible:
+  env:
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..

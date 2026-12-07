@@ -1,0 +1,16 @@
+# Molecule : le rôle jenkins sur une Ubuntu 24.04 neuve, avec systemd (Jenkins est un service).
+driver:
+  name: docker
+platforms:
+  - name: jenkins
+    image: geerlingguy/docker-ubuntu2404-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+ansible:
+  env:
+    # Nos rôles (roles/) et ceux de Galaxy (galaxy/).
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..:${MOLECULE_PROJECT_DIRECTORY}/../../galaxy

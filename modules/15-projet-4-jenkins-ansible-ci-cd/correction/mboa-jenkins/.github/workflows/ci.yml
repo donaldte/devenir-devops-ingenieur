@@ -1,0 +1,60 @@
+# La CI : à chaque pull request, et sur main. Relire (ansible-lint), puis tester (Molecule).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ansible-lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Les outils
+        run: pip install ansible-core==2.21.7 cryptography==50.0.2 ansible-lint==26.11.1
+
+      - name: Les collections et le rôle de Galaxy
+        run: ansible-galaxy install -r requirements.yml
+
+      - name: Les secrets sont chiffrés
+        run: |
+          for fichier in pki/mboa-ca.key group_vars/all/vault.yml; do
+            if ! head -n 1 "$fichier" | grep -q "^\$ANSIBLE_VAULT"; then
+              echo "::error file=$fichier::$fichier n'est pas chiffré : ansible-vault encrypt $fichier"
+              exit 1
+            fi
+          done
+
+      - name: ansible-lint
+        run: ansible-lint
+
+  molecule:
+    name: Molecule
+    needs: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Les outils
+        run: pip install ansible-core==2.21.7 cryptography==50.0.2 molecule==26.12.0 "molecule-plugins[docker]==26.11.0"
+
+      - name: Les collections et le rôle de Galaxy
+        run: ansible-galaxy install -r requirements.yml
+
+      - name: molecule test
+        working-directory: roles/jenkins
+        run: molecule test

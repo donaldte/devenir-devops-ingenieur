@@ -1,0 +1,12 @@
+# Le rôle jenkins : les valeurs par défaut, que l'inventaire peut changer.
+jenkins_port: 8443
+jenkins_admin: admin
+jenkins_domaine: "{{ inventory_hostname }}"
+jenkins_ouvrir_pare_feu: true
+jenkins_message: Jenkins
+
+# À fournir, chiffrés par Vault :
+#   jenkins_admin_mot_de_passe       le mot de passe du compte admin
+#   jenkins_keystore_mot_de_passe    celui du keystore
+#   jenkins_ca_certificat            le certificat de l'autorité (texte PEM)
+#   jenkins_ca_cle                   sa clé privée (texte PEM)

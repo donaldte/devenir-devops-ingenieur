@@ -1,0 +1,32 @@
+---
+# Le durcissement : ce qu'on applique à toutes les machines.
+- name: Les mises à jour de sécurité, installées toutes seules
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+
+- name: Chaque jour
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: Pas de telnet, qui envoie tout en clair
+  ansible.builtin.apt:
+    name: "{{ durcissement_paquets_interdits }}"
+    state: absent
+
+- name: Un mot de passe expire
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: "^PASS_MAX_DAYS"
+    line: "PASS_MAX_DAYS   {{ durcissement_jours_mot_de_passe }}"
+
+- name: Pas de copie de la mémoire quand un programme plante
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/90-mboa.conf
+    content: "* hard core 0\n"
+    mode: "0644"

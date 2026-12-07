@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# labo-verifier tp10 : vérifie le TP 10 (Ansible : inventaires, playbooks et idempotence).
+#   sudo labo-verifier tp10           le détail, ticket par ticket
+#   sudo labo-verifier tp10 --court   une ligne pour « tp.sh notes » : tp10 2/5 OPS-1001=ok …
+#
+# Il lit ~/tp10, lance Ansible sous le compte de l'élève (ses commandes, depuis ~/tp10) et regarde
+# l'état des trois machines (docker exec). Pour l'idempotence (OPS-1005), il relance les playbooks
+# de l'élève deux fois : c'est le deuxième passage qui compte.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp10" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp10
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 10 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+TP="$MAISON/tp10"
+
+# ansible_eleve COMMANDE… : comme l'élève, depuis ~/tp10 (là où est ansible.cfg)
+ansible_eleve() {
+	(cd "$TP" 2> /dev/null && timeout 180 runuser -u "$ELEVE" -- env HOME="$MAISON" LC_ALL=C.UTF-8 \
+		ANSIBLE_NOCOLOR=1 ANSIBLE_FORCE_COLOR=0 "$@") 2>&1
+}
+dans() { docker exec "tp10-$1" sh -c "$2" > /dev/null 2>&1; } # dans MACHINE COMMANDE : réussit-elle ?
+lire() { docker exec "tp10-$1" cat "$2" 2> /dev/null; }          # lire MACHINE FICHIER
+# recap_propre SORTIE : web1, web2 et db1 dans le PLAY RECAP, avec changed=0, failed=0 et unreachable=0
+recap_propre() {
+	local n ligne
+	for n in web1 web2 db1; do
+		ligne=$(grep -E "^$n +: ok=" <<< "$1" | tail -n 1)
+		[ -n "$ligne" ] || return 1
+		grep -q 'changed=0 ' <<< "$ligne" && grep -q 'unreachable=0 ' <<< "$ligne" && grep -q 'failed=0 ' <<< "$ligne" || return 1
+	done
+}
+# changes SORTIE : les machines qui ont encore « changed » au deuxième passage
+changes() { grep -E '^(web1|web2|db1) +: ok=' <<< "$1" | grep -v 'changed=0 ' | awk '{print $1}' | tr '\n' ' '; }
+
+ops1001() {
+	[ -f "$TP/inventaire.ini" ] || {
+		pourquoi="pas encore de ~/tp10/inventaire.ini"
+		return 1
+	}
+	local web db ping
+	web=$(ansible_eleve ansible web --list-hosts)
+	db=$(ansible_eleve ansible db --list-hosts)
+	grep -qw web1 <<< "$web" && grep -qw web2 <<< "$web" && ! grep -qw db1 <<< "$web" || {
+		pourquoi="le groupe [web] doit contenir web1 et web2 (ansible web --list-hosts)"
+		return 1
+	}
+	grep -qw db1 <<< "$db" && ! grep -qwE 'web1|web2' <<< "$db" || {
+		pourquoi="le groupe [db] doit contenir db1 (ansible db --list-hosts)"
+		return 1
+	}
+	ping=$(ansible_eleve ansible all -m ping -o)
+	[ "$(grep -cE '^(web1|web2|db1) \| SUCCESS' <<< "$ping")" = 3 ] || {
+		pourquoi="ansible all -m ping ne répond pas SUCCESS pour les trois machines (ansible_host, ansible_port, ansible_user ?)"
+		return 1
+	}
+}
+
+ops1002() {
+	[ -f "$TP/site.yml" ] || {
+		pourquoi="pas encore de ~/tp10/site.yml"
+		return 1
+	}
+	local n
+	for n in web1 web2 db1; do
+		dans "$n" "dpkg -s htop" || {
+			pourquoi="le paquet htop n'est pas installé sur $n (ansible-playbook site.yml)"
+			return 1
+		}
+		dans "$n" "test -d /opt/mboa" || {
+			pourquoi="pas de dossier /opt/mboa sur $n"
+			return 1
+		}
+	done
+}
+
+ops1003() {
+	local n
+	for n in web1 web2; do
+		lire "$n" /var/www/mboa/index.html | grep -qw "$n" || {
+			pourquoi="/var/www/mboa/index.html sur $n doit contenir son nom, « $n » (un template, avec {{ inventory_hostname }})"
+			return 1
+		}
+	done
+	! dans db1 "test -e /var/www/mboa/index.html" || {
+		pourquoi="db1 n'est pas un serveur web : la page ne doit être que sur le groupe web"
+		return 1
+	}
+}
+
+ops1004() {
+	[ -e "$TP/group_vars/web.yml" ] || [ -e "$TP/group_vars/web" ] || {
+		pourquoi="pas de ~/tp10/group_vars/web.yml"
+		return 1
+	}
+	[ -e "$TP/group_vars/db.yml" ] || [ -e "$TP/group_vars/db" ] || {
+		pourquoi="pas de ~/tp10/group_vars/db.yml"
+		return 1
+	}
+	local n
+	for n in web1 web2; do
+		lire "$n" /etc/mboa/app.conf | grep -qx 'port=8080' || {
+			pourquoi="/etc/mboa/app.conf sur $n doit contenir la ligne port=8080"
+			return 1
+		}
+	done
+	lire db1 /etc/mboa/app.conf | grep -qx 'port=5432' || {
+		pourquoi="/etc/mboa/app.conf sur db1 doit contenir la ligne port=5432"
+		return 1
+	}
+}
+
+ops1005() {
+	[ -f "$TP/motd.yml" ] && [ -f "$TP/site.yml" ] || {
+		pourquoi="il faut ~/tp10/site.yml et ~/tp10/motd.yml"
+		return 1
+	}
+	local playbook sortie n compte
+	for playbook in motd.yml site.yml; do
+		ansible_eleve ansible-playbook "$playbook" > /dev/null
+		sortie=$(ansible_eleve ansible-playbook "$playbook")
+		recap_propre "$sortie" || {
+			pourquoi="au deuxième passage, $playbook change encore quelque chose (ou échoue) sur : $(changes "$sortie")"
+			return 1
+		}
+	done
+	for n in web1 web2 db1; do
+		compte=$(docker exec "tp10-$n" grep -c "Bienvenue sur $n" /etc/motd 2> /dev/null || true)
+		[ "$compte" = 1 ] || {
+			pourquoi="/etc/motd sur $n contient le message ${compte:-0} fois : il le faut une seule fois"
+			return 1
+		}
+	done
+}
+
+TICKETS=(
+	"OPS-1001|★  |L'inventaire : trois machines, deux groupes"
+	"OPS-1002|★  |Le premier playbook : site.yml"
+	"OPS-1003|★★ |Une page par serveur web (un template)"
+	"OPS-1004|★★ |Les variables de groupe"
+	"OPS-1005|★★ |L'idempotence : un deuxième passage ne change rien"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("                ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp10 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 10 · Ansible : inventaires, playbooks et idempotence%s   %s(%s, %s)%s\n\n' "$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp10.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

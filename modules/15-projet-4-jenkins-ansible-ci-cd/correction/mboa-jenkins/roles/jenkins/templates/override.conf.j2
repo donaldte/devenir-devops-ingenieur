@@ -1,0 +1,9 @@
+# Écrit par Ansible (rôle jenkins) : ne pas modifier à la main.
+[Service]
+# Pas de HTTP : seulement HTTPS, sur le port {{ jenkins_port }}.
+Environment="JENKINS_PORT=-1"
+Environment="JENKINS_HTTPS_PORT={{ jenkins_port }}"
+Environment="JENKINS_HTTPS_KEYSTORE=/var/lib/jenkins/jenkins.p12"
+Environment="JENKINS_HTTPS_KEYSTORE_PASSWORD={{ jenkins_keystore_mot_de_passe }}"
+# Pas d'assistant de démarrage : le compte admin vient de init.groovy.d/admin.groovy.
+Environment="JAVA_OPTS=-Djava.awt.headless=true -Djenkins.install.runSetupWizard=false"

@@ -1,0 +1,37 @@
+---
+# Docker Engine, avec la méthode officielle de Docker (comme au TP 7).
+- name: Le dossier des clés de apt
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: La clé du dépôt de Docker
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Le dépôt de Docker
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/docker.sources
+    content: |
+      Types: deb
+      URIs: https://download.docker.com/linux/ubuntu
+      Suites: {{ ansible_facts['distribution_release'] }}
+      Components: stable
+      Architectures: {{ docker_architecture }}
+      Signed-By: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Docker Engine
+  ansible.builtin.apt:
+    name: "{{ docker_paquets }}"
+    state: present
+    update_cache: true
+
+- name: Docker tourne, et démarre avec la machine
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
