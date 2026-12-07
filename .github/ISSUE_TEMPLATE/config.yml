@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "🚀 Démarrer : préparer ta machine"
+    url: https://github.com/donaldte/devenir-devops-ingenieur/blob/main/DEMARRER.md
+    about: La machine, le premier TP, la méthode, et le tableau « Si ça coince ».

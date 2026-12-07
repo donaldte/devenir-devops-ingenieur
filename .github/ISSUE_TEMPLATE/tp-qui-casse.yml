@@ -1,0 +1,54 @@
+name: "🧪 Un TP ou un projet ne marche pas"
+description: L'installation échoue, un ticket reste rouge alors que tout est fait, une commande ne marche plus.
+labels: ["tp"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Avant d'envoyer : relis la ligne `→` sous le ticket dans `sudo labo-verifier`, puis la correction du module.
+        **Ne colle jamais** un mot de passe, une clé privée, un jeton ou le contenu d'un `.env`.
+  - type: dropdown
+    id: module
+    attributes:
+      label: Le module
+      options:
+        - 01 · Le métier DevOps et Linux
+        - 02 · Linux en profondeur
+        - 03 · Atelier : administrer un serveur Linux
+        - 04 · SSH et Bash
+        - 05 · Réseau, DNS et HTTPS
+        - 06 · Projet 1 · Serveur durci
+        - 07 · Scripts shell et Docker
+        - 08 · Docker : réseaux, volumes, Compose
+        - 09 · Projet 2 · La boutique en Compose
+        - 10 · Git et GitHub en équipe
+        - 11 · GitHub Actions
+        - 12 · Projet 3 · Le CI/CD de la boutique
+        - 13 · Ansible : l'introduction
+        - 14 · Ansible : rôles, Vault et tests
+        - 15 · Projet 4 · Jenkins par Ansible et GitHub Actions
+    validations:
+      required: true
+  - type: input
+    id: ticket
+    attributes:
+      label: Le TP et le ticket
+      placeholder: "tp05, OPS-503"
+  - type: textarea
+    id: commande
+    attributes:
+      label: La commande, et ce qu'elle affiche
+      description: Copie le texte du terminal (pas une photo).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: verifier
+    attributes:
+      label: La sortie de sudo labo-verifier
+      render: text
+  - type: input
+    id: machine
+    attributes:
+      label: Ta machine
+      placeholder: "Multipass sur Windows 11 / serveur chez un hébergeur, Ubuntu 24.04"

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="Devenir DevOps Ingénieur : de Linux à la CI/CD, en français">
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="0.55" stop-color="#0f1d33"/>
+      <stop offset="1" stop-color="#0b3b4a"/>
+    </linearGradient>
+    <linearGradient id="trait" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <pattern id="grille" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="1"/>
+    </pattern>
+    <filter id="lueur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="flou"/>
+      <feMerge><feMergeNode in="flou"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="420" fill="url(#fond)"/>
+  <rect width="1280" height="420" fill="url(#grille)"/>
+
+  <!-- Le terminal -->
+  <g font-family="'JetBrains Mono','Cascadia Code',Consolas,'DejaVu Sans Mono',monospace" font-size="17">
+    <rect x="64" y="58" width="560" height="44" rx="10" fill="#0a1628" stroke="#1e3a5f"/>
+    <circle cx="88" cy="80" r="6" fill="#f87171"/>
+    <circle cx="108" cy="80" r="6" fill="#fbbf24"/>
+    <circle cx="128" cy="80" r="6" fill="#34d399"/>
+    <text x="150" y="86" fill="#94a3b8">~/devenir-devops $</text>
+    <text x="345" y="86" fill="#e2e8f0">sudo labo-verifier tp01</text>
+  </g>
+
+  <!-- Le titre -->
+  <g font-family="'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif">
+    <text x="64" y="188" font-size="66" font-weight="800" fill="#f8fafc" letter-spacing="-1">Devenir DevOps</text>
+    <text x="64" y="256" font-size="66" font-weight="800" fill="url(#trait)" letter-spacing="-1">Ingénieur</text>
+    <text x="64" y="306" font-size="24" fill="#cbd5e1">De ton premier <tspan font-family="Consolas,'DejaVu Sans Mono',monospace" fill="#67e8f9">ls</tspan> à un pipeline qui déploie tout seul.</text>
+    <text x="64" y="346" font-size="19" fill="#94a3b8">15 modules · 10 TP vérifiés sur ta machine · 4 projets d'entreprise · en français</text>
+  </g>
+
+  <!-- Le parcours -->
+  <g font-family="'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17" font-weight="700" text-anchor="middle">
+    <path d="M870 92 C 965 92, 955 168, 1050 168 M1050 168 C 955 168, 965 244, 870 244 M870 244 C 965 244, 955 320, 1050 320" fill="none" stroke="url(#trait)" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>
+    <g filter="url(#lueur)">
+      <rect x="730" y="68" width="140" height="48" rx="24" fill="#0f2a3d" stroke="#22d3ee" stroke-width="2"/>
+      <rect x="1050" y="144" width="140" height="48" rx="24" fill="#0f2a3d" stroke="#38bdf8" stroke-width="2"/>
+      <rect x="730" y="220" width="140" height="48" rx="24" fill="#1d2440" stroke="#818cf8" stroke-width="2"/>
+      <rect x="1050" y="296" width="140" height="48" rx="24" fill="#231f45" stroke="#a78bfa" stroke-width="2"/>
+    </g>
+    <text x="800" y="98" fill="#e0f2fe">Linux</text>
+    <text x="1120" y="174" fill="#e0f2fe">Docker</text>
+    <text x="800" y="250" fill="#e0e7ff">Git · CI/CD</text>
+    <text x="1120" y="326" fill="#ede9fe">Ansible</text>
+    <g font-size="13" font-weight="600" fill="#94a3b8">
+      <text x="800" y="138">projet 1 · serveur durci</text>
+      <text x="1120" y="214">projet 2 · la boutique</text>
+      <text x="800" y="290">projet 3 · CI/CD</text>
+      <text x="1120" y="366">projet 4 · Jenkins</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+name: "❓ Une question sur le cours"
+description: Un passage du replay, une diapo, une ligne du déroulé que tu ne comprends pas.
+labels: ["question"]
+body:
+  - type: input
+    id: module
+    attributes:
+      label: Le module et le passage
+      placeholder: "Module 05, diapo 12 (ou : déroulé, bloc 1:10)"
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Ta question
+    validations:
+      required: true
