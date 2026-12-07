@@ -62,8 +62,7 @@ le replay étape par étape. Si une étape coince, le fichier tel qu'il est à l
 | 7 | la sécurité, verrou par verrou ; Dependabot | |
 
 Il te faut le projet 2 fini, un serveur joignable depuis Internet (GitHub Actions s'y connecte en SSH) et ton
-nom de domaine. [`essai/`](essai/) contient la répétition utilisée avant l'atelier : un dépôt d'essai, et un workflow
-qui vérifie qu'une machine est joignable depuis GitHub.
+nom de domaine.
 
 ## Correction
 
