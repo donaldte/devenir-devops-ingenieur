@@ -1,0 +1,8 @@
+# Les scripts tournent sur Linux : des fins de ligne LF, même après un clone sous Windows.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.pptx binary
+# Garde sa ligne Windows (\r\n) : c'est le piège du ticket OPS-406 du TP 4.
+modules/04-ssh-et-bash/tp04/fichiers/equipe.txt -text

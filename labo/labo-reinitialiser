@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# labo-reinitialiser : l'élève remet lui-même un TP à zéro.
+#   sudo labo-reinitialiser            les TP qu'il peut remettre à zéro sur cette machine
+#   sudo labo-reinitialiser tp08       remet le TP 8 à zéro, après confirmation
+#
+# Il relance l'installateur du TP avec --reinitialiser : exactement ce que fait le formateur avec
+# « bash tp.sh reinitialiser tp08 <prénom> ». Le dossier de travail de l'élève est mis de côté
+# (renommé), pas effacé ; ce que le TP avait posé sur la machine est retiré ; le score repart de
+# zéro ; puis le point de départ du TP est reposé.
+#
+# tp.sh pose cette commande dans /usr/local/sbin, et une copie de chaque TP installé dans
+# /usr/local/lib/labo-kits/<tp> (« labo-reinitialiser --installer-kit DOSSIER TP », lancé par tp.sh
+# après chaque installation réussie). Chaque remise à zéro est notée dans
+# /var/log/labo-reinitialiser.log.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+KITS=/usr/local/lib/labo-kits
+JOURNAL=/var/log/labo-reinitialiser.log
+NOM_TP='^(tp[0-9][0-9]|projet[0-9])$'
+
+if [ -t 1 ]; then
+	rouge=$'\033[31m' vert=$'\033[32m' jaune=$'\033[33m' gras=$'\033[1m' fin=$'\033[0m'
+else
+	rouge="" vert="" jaune="" gras="" fin=""
+fi
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "labo-reinitialiser se lance avec sudo : sudo labo-reinitialiser ${1:-}" >&2
+	exit 1
+fi
+
+# La ligne « bash tp.sh reinitialiser <tp> <prénom> … » de l'en-tête de l'installateur dit ce que fait
+# la remise à zéro de ce TP.
+description() {
+	sed -n 's/^#[[:space:]]*bash tp\.sh reinitialiser [^<]*<prénom>[[:space:]]*//p' "$KITS/$1/installer.sh" 2> /dev/null | head -n 1
+}
+
+lister() {
+	local kit tp quoi trouves=0
+	echo "Les TP que tu peux remettre à zéro sur cette machine :"
+	for kit in "$KITS"/*/installer.sh; do
+		[ -f "$kit" ] || continue
+		tp=$(basename "$(dirname "$kit")")
+		[[ $tp =~ $NOM_TP ]] || continue
+		quoi=$(description "$tp")
+		printf '  %s%-9s%s %s\n' "$gras" "$tp" "$fin" "${quoi:-remis à neuf}"
+		trouves=1
+	done
+	if [ "$trouves" = 0 ]; then
+		echo "  aucun pour l'instant : installe d'abord un TP : sudo ./labo.sh installer <tp>"
+	fi
+	echo
+	echo "Pour en remettre un à zéro : sudo labo-reinitialiser <tp>   (exemple : sudo labo-reinitialiser tp08)"
+}
+
+# --installer-kit DOSSIER TP : appelé par tp.sh, juste après une installation réussie. Garde une
+# copie du TP (installateur et fichiers, sans corrigé) pour les remises à zéro de l'élève, et pose
+# cette commande.
+installer_kit() {
+	local dossier=$1 tp=$2 neuf ancien=""
+	if ! [[ $tp =~ $NOM_TP ]] || [ ! -f "$dossier/$tp/installer.sh" ]; then
+		echo "labo-reinitialiser : pas de TP « $tp » dans $dossier" >&2
+		return 1
+	fi
+	install -d -m 755 -o root -g root "$KITS" || return 1
+	neuf=$(mktemp -d "$KITS/.$tp.XXXXXX") || return 1
+	if ! cp -R "$dossier/$tp/." "$neuf/"; then
+		rm -rf -- "$neuf"
+		return 1
+	fi
+	chown -R root:root "$neuf"
+	chmod -R u+rwX,go+rX,go-w "$neuf"
+	chmod 755 "$neuf"
+	# Les installateurs qui posent le labo-verifier du dossier d'au-dessus (../labo-verifier) le trouvent.
+	if [ -f "$dossier/labo-verifier" ]; then
+		install -m 755 -o root -g root "$dossier/labo-verifier" "$KITS/labo-verifier" || return 1
+	fi
+	if [ -d "$KITS/$tp" ]; then
+		ancien="$KITS/.$tp.ancien.$$"
+		mv "$KITS/$tp" "$ancien" || return 1
+	fi
+	mv "$neuf" "$KITS/$tp" || return 1
+	case "$ancien" in
+	"$KITS"/.*) rm -rf -- "$ancien" ;;
+	esac
+	install -m 755 -o root -g root "$0" /usr/local/sbin/labo-reinitialiser
+}
+
+case "${1:-}" in
+--installer-kit)
+	[ "$#" -eq 3 ] || {
+		echo "usage : labo-reinitialiser --installer-kit DOSSIER TP" >&2
+		exit 2
+	}
+	installer_kit "$2" "$3"
+	exit $?
+	;;
+"" | -l | --liste)
+	lister
+	exit 0
+	;;
+-h | --help)
+	sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+	exit 0
+	;;
+esac
+
+tp=$1
+if ! [[ $tp =~ $NOM_TP ]]; then
+	echo "${rouge}« $tp » n'est pas un nom de TP${fin} (tp08, projet2…)." >&2
+	echo >&2
+	lister >&2
+	exit 1
+fi
+if [ ! -f "$KITS/$tp/installer.sh" ]; then
+	echo "${rouge}$tp ne peut pas encore être remis à zéro sur cette machine${fin} : installe-le d'abord : sudo ./labo.sh installer $tp." >&2
+	exit 1
+fi
+
+quoi=$(description "$tp")
+echo "${gras}Remise à zéro de $tp${fin} : ${quoi:-ton travail sur ce TP est mis de côté, ce que le TP a posé est retiré}."
+echo "Ton dossier de travail est mis de côté (renommé en …avant-<date>), pas effacé. Le score repart de zéro."
+if [ ! -t 0 ]; then
+	echo "Lance-la dans un terminal : elle demande une confirmation." >&2
+	exit 1
+fi
+printf '%sTape %s pour confirmer%s : ' "$jaune" "$tp" "$fin"
+read -r reponse
+if [ "$reponse" != "$tp" ]; then
+	echo "Rien n'est changé."
+	exit 1
+fi
+
+qui=${SUDO_USER:-root}
+if bash "$KITS/$tp/installer.sh" --reinitialiser; then
+	printf '%s %s %s ok\n' "$(date '+%F %T')" "$qui" "$tp" >> "$JOURNAL"
+	echo
+	echo "${vert}C'est fait : $tp est remis à zéro.${fin} Ton score : sudo labo-verifier $tp"
+else
+	code=$?
+	printf '%s %s %s échec (%s)\n' "$(date '+%F %T')" "$qui" "$tp" "$code" >> "$JOURNAL"
+	echo "${rouge}La remise à zéro de $tp a échoué${fin} (le message est au-dessus) : cherche-le dans les issues du dépôt de la formation." >&2
+	exit "$code"
+fi

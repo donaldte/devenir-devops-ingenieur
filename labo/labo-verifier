@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# labo-verifier : vérifie ton travail sur un TP du labo, ticket par ticket.
+#
+#   sudo labo-verifier tp02          le TP 2 (sudo labo-verifier 2 marche aussi)
+#   sudo labo-verifier tp01          le TP 1, et ainsi de suite : tp03, tp04…
+#   sudo labo-verifier               la liste des TP installés sur ta machine
+#   sudo labo-verifier tp02 --court  une ligne, pour le tableau du formateur
+#
+# Il regarde l'état de ta machine et fait de vrais essais (écrire en tant
+# qu'amina, appeler l'API…), puis efface ses fichiers d'essai.
+# Il ne corrige rien à ta place : il te dit ce qui manque.
+
+set -u
+LC_ALL=C.UTF-8
+export LC_ALL
+if [ "$(id -u)" -ne 0 ]; then
+	exec sudo -- "$0" "$@"
+fi
+
+DOSSIER=/usr/local/lib/labo
+RESULTATS=/var/lib/labo
+tp=""
+court=0
+
+installes() { # les TP installés sur la machine : tp01 tp02…
+	find "$DOSSIER" -maxdepth 1 -name 'tp[0-9]*.sh' -printf '%f\n' 2>/dev/null | sed 's/\.sh$//' | sort
+}
+
+# Sans numéro : la liste des TP de la machine, et la commande de chacun.
+liste() {
+	local dernier="" nom titre
+	echo "Quel TP veux-tu vérifier ? Ajoute son numéro :"
+	echo
+	for nom in $(installes); do
+		titre=$(sed -n 's/^TP_TITRE="\(.*\)"$/\1/p' "$DOSSIER/$nom.sh")
+		printf '  sudo labo-verifier %s    %s\n' "$nom" "$titre"
+		dernier="$nom"
+	done
+	if [ -z "$dernier" ]; then
+		echo "  (aucun TP n'est installé sur cette machine : sudo ./labo.sh installer tp01)"
+	else
+		echo
+		echo "Le TP de la semaine : sudo labo-verifier $dernier"
+	fi
+}
+
+for argument in "$@"; do
+	case "$argument" in
+	--court) court=1 ;;
+	-h | --help)
+		sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	[Tt][Pp] | [Tt][Pp]-) ;; # « tp 2 » : le numéro suit
+	[Tt][Pp][0-9] | [Tt][Pp][0-9][0-9] | [Tt][Pp]-[0-9] | [Tt][Pp]-[0-9][0-9] | [0-9] | [0-9][0-9])
+		numero=$(printf '%s' "$argument" | tr -cd '0-9')
+		tp=$(printf 'tp%02d' "$((10#$numero))")
+		;;
+	*)
+		echo "labo-verifier : je ne connais pas « $argument ». Donne le numéro du TP, par exemple : sudo labo-verifier tp02" >&2
+		exit 2
+		;;
+	esac
+done
+if [ -z "$tp" ]; then
+	liste >&2
+	exit 2
+fi
+if [ ! -f "$DOSSIER/$tp.sh" ]; then
+	echo "Le TP $((10#${tp#tp})) n'est pas installé sur cette machine." >&2
+	echo >&2
+	liste >&2
+	exit 2
+fi
+
+# Outils pour les vérifications des TP.
+en_tant_que() { # en_tant_que <utilisateur> <commande…> : lance la commande comme cet utilisateur
+	local qui="$1"
+	shift
+	runuser -u "$qui" -- "$@"
+}
+existe() { getent passwd "$1" >/dev/null 2>&1; }
+dans_groupe() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qx "$2"; }
+eleve() { # le compte de l'élève : celui qui porte le nom de la machine
+	local nom
+	nom=$(hostname)
+	existe "$nom" && printf '%s' "$nom"
+}
+
+TP_TITRE=""
+TICKETS=()
+# shellcheck source=/dev/null
+. "$DOSSIER/$tp.sh"
+
+vert=$'\033[32m'
+rouge=$'\033[31m'
+gris=$'\033[2m'
+gras=$'\033[1m'
+fin=$'\033[0m'
+if [ ! -t 1 ]; then
+	vert="" rouge="" gris="" gras="" fin=""
+fi
+
+colonne() { # le texte, complété d'espaces jusqu'à la largeur (en caractères, pas en octets)
+	local texte="$1" largeur="$2"
+	printf '%s%*s' "$texte" $((largeur > ${#texte} ? largeur - ${#texte} : 0)) ""
+}
+
+reussis=0
+total=0
+ligne_courte=""
+details=""
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r id etoiles titre fonction <<<"$ticket"
+	total=$((total + 1))
+	entete="$(colonne "$id" 9)$(colonne "$etoiles" 4) $titre"
+	if indice=$("$fonction" 2>/dev/null); then
+		reussis=$((reussis + 1))
+		ligne_courte="$ligne_courte $id=ok"
+		details="$details $vert✓$fin  $entete"$'\n'
+	else
+		ligne_courte="$ligne_courte $id=ko"
+		details="$details $rouge✗$fin  $entete"$'\n'
+		if [ -n "$indice" ]; then
+			details="$details      $gris→ $indice$fin"$'\n'
+		fi
+	fi
+done
+
+mkdir -p "$RESULTATS"
+resume="$tp $reussis/$total$ligne_courte"
+printf '%s %s\n' "$(date '+%F %T')" "$resume" >"$RESULTATS/$tp.resultat"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$resume"
+	exit 0
+fi
+printf '\n%s%s%s\n' "$gras" "$TP_TITRE" "$fin"
+printf '%sMachine : %s · %s%s\n' "$gris" "$(hostname)" "$(date '+%d/%m/%Y %H:%M')" "$fin"
+printf '%s\n' "────────────────────────────────────────────────────────────"
+printf '%s' "$details"
+printf '%s\n' "────────────────────────────────────────────────────────────"
+if [ "$reussis" -eq "$total" ]; then
+	printf '%sScore : %s/%s. Tous les tickets sont fermés : bravo.%s\n\n' "$vert" "$reussis" "$total" "$fin"
+else
+	printf '%sScore : %s/%s.%s Relance « sudo labo-verifier %s » après chaque correction.\n\n' "$gras" "$reussis" "$total" "$fin" "$tp"
+fi
