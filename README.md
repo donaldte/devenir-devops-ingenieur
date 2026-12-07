@@ -1,80 +1,169 @@
 <p align="center">
-  <img src="assets/banniere.svg" alt="Devenir DevOps Ingénieur : de ton premier ls à un pipeline qui déploie tout seul" width="100%">
+  <img src="assets/banniere.svg" alt="Devenir DevOps Ingénieur : de Linux au cloud" width="100%">
 </p>
 
 <p align="center">
-  <a href="#-les-15-modules"><img alt="15 modules" src="https://img.shields.io/badge/modules-15-0e7490?style=for-the-badge"></a>
-  <a href="#-le-labo-sur-ta-machine"><img alt="10 TP vérifiés" src="https://img.shields.io/badge/TP%20v%C3%A9rifi%C3%A9s-10-16a34a?style=for-the-badge"></a>
-  <a href="#%EF%B8%8F-ce-que-tu-vas-construire"><img alt="4 projets" src="https://img.shields.io/badge/projets-4-7c3aed?style=for-the-badge"></a>
-  <img alt="En français" src="https://img.shields.io/badge/langue-fran%C3%A7ais-1d4ed8?style=for-the-badge">
-  <img alt="Ubuntu 24.04" src="https://img.shields.io/badge/Ubuntu-24.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white">
+  <a href="https://github.com/donaldte/devenir-devops-ingenieur/actions/workflows/verifications.yml"><img alt="Vérifications" src="https://github.com/donaldte/devenir-devops-ingenieur/actions/workflows/verifications.yml/badge.svg"></a>
+  <img alt="Ubuntu 24.04" src="https://img.shields.io/badge/Ubuntu-24.04-E95420?logo=ubuntu&logoColor=white">
+  <img alt="Langue : français" src="https://img.shields.io/badge/langue-fran%C3%A7ais-1d4ed8">
+  <a href="#licence"><img alt="Licence" src="https://img.shields.io/badge/licence-MIT%20%2F%20CC%20BY--NC--SA-555"></a>
 </p>
 
 <p align="center">
-  <b>La formation DevOps complète, en français : Linux, réseau, Docker, Git, GitHub Actions et Ansible.</b><br>
-  Les cours, les TP installables sur ta machine, un vérificateur qui te dit ce qui manque, 4 projets d'entreprise et toutes les corrections.
+  <a href="DEMARRER.md">Démarrer</a> ·
+  <a href="#programme">Programme</a> ·
+  <a href="#projets">Projets</a> ·
+  <a href="#le-laboratoire">Le laboratoire</a> ·
+  <a href="#questions-fréquentes">Questions fréquentes</a>
 </p>
 
-<p align="center">
-  <a href="DEMARRER.md"><b>🚀 Démarrer en 10 minutes</b></a> ·
-  <a href="#-les-15-modules"><b>📚 Les modules</b></a> ·
-  <a href="#%EF%B8%8F-ce-que-tu-vas-construire"><b>🏗️ Les projets</b></a> ·
-  <a href="#-questions-fréquentes"><b>❓ FAQ</b></a>
-</p>
+# Devenir DevOps Ingénieur
 
----
+Formation DevOps en français, de Linux au cloud : les cours, des travaux pratiques vérifiés
+automatiquement sur ta propre machine, des projets d'entreprise, et toutes les corrections.
 
-> **Tu suis la formation en replay ?** Tout ce que la classe a fait en direct est ici, module par module :
-> les diapos, le support, le déroulé de chaque séance (ce qui a été dit et tapé), le TP à installer sur
-> ta machine, et sa correction. Regarde la vidéo, puis refais tout chez toi.
+Les séances sont enregistrées. Ce dépôt contient tout ce qu'il faut pour les suivre en replay et refaire
+chaque exercice : les diapositives, le support, le déroulé de chaque séance (ce qui a été dit et tapé), les
+TP prêts à installer et leurs corrections.
 
-## ✨ Ce qui rend cette formation différente
+> **La formation est en cours.** Chaque module est publié ici après ses séances. Suis le dépôt (*Watch*)
+> pour être prévenu.
 
-|   |   |
-|---|---|
-| 🏪 **Une entreprise, pas des exercices** | Tu rejoins l'équipe DevOps de **Mboa Market**, une boutique en ligne (fictive) de Douala et Montréal. Chaque TP est une semaine de tickets : le serveur rame, l'API ne démarre plus, le disque se remplit, la version de novembre casse la boutique… |
-| ✅ **Un vérificateur sur ta machine** | `sudo labo-verifier tp05` inspecte ta machine pour de vrai, ticket par ticket, et te dit ce qui manque. Tu sais quand c'est fini, et pourquoi ça ne l'est pas. |
-| 🏗️ **Quatre projets de bout en bout** | Un serveur durci décrit en code, une boutique en six conteneurs, sa chaîne CI/CD jusqu'à la production, et un Jenkins livré par Ansible et GitHub Actions. |
-| 🧑‍🏫 **Toutes les corrections** | Ticket par ticket, avec les commandes, ce qu'elles répondent, et les erreurs qu'on voit le plus. |
-| 🇫🇷 **En français, commande par commande** | Chaque commande des déroulés est expliquée morceau par morceau : l'outil, chaque option, chaque symbole. |
-| 🔁 **Recommencer sans risque** | `sudo labo-reinitialiser tp08` remet un TP à zéro : ton travail est mis de côté, jamais effacé. |
+## Ce qui distingue cette formation
 
-## 🏗️ Ce que tu vas construire
+- **Un fil rouge d'entreprise.** Tu rejoins l'équipe DevOps de Mboa Market, une boutique en ligne
+  fictive de Douala et Montréal. Chaque TP est une série de tickets réalistes : un serveur qui rame, une
+  API qui ne démarre plus, un disque qui se remplit, une mise en production qui casse le site.
+- **Des TP vérifiés automatiquement.** `sudo labo-verifier tp05` inspecte réellement ta machine, ticket
+  par ticket, et indique ce qui manque encore.
+- **Des projets de bout en bout.** Chaque module se termine par un projet versionné sur GitHub, qui
+  tourne réellement sur ta machine.
+- **Des corrections détaillées.** Ticket par ticket : les commandes, ce qu'elles affichent, et les erreurs
+  les plus fréquentes.
+- **Des commandes expliquées.** Les déroulés détaillent chaque commande : l'outil, chaque option, chaque
+  symbole.
 
-Chaque partie de la formation finit par un projet, comme en entreprise : un dépôt GitHub à ton nom, qui
-tourne pour de vrai sur ta machine.
+## Programme
 
-### Projet 1 · Ton serveur durci et automatisé
+Onze modules, de Linux au cloud. Chaque module regroupe ses séances (une séance, un replay) et se termine
+par un projet.
 
-Ta VM devient un serveur de production **décrit en code** : chaque réglage vit dans ton dépôt, et une
-commande remet le serveur dans cet état, autant de fois que tu veux. → [module 06](modules/06-projet-1-serveur-durci)
+```mermaid
+flowchart TB
+    subgraph l1 [" "]
+        direction LR
+        m1["1 · Linux, réseau<br/>et ton premier serveur"] --> m2["2 · Conteneurs<br/>Docker, Compose, Traefik"] --> m3["3 · Git et CI/CD"] --> m4["4 · Automatiser<br/>avec Ansible"]
+    end
+    subgraph l2 [" "]
+        direction LR
+        m5["5 · Certificats,<br/>PKI et secrets"] --> m6["6 · Données, sauvegardes<br/>et montées de version"] --> m7["7 · Infrastructure as Code<br/>avec Terraform"] --> m8["8 · Kubernetes,<br/>Helm et GitOps"]
+    end
+    subgraph l3 [" "]
+        direction LR
+        m9["9 · Observabilité,<br/>SRE et DevSecOps"] --> m10["10 · Cloud AWS ou Azure<br/>et projet final"] --> m11["11 · Soutenances<br/>et suite"]
+    end
+    l1 --> l2 --> l3
+    classDef publie fill:#1e3a5f,stroke:#0e7490,color:#ffffff,font-weight:bold
+    classDef avenir fill:#f8fafc,stroke:#94a3b8,color:#475569,stroke-dasharray:4 3
+    class m1,m2,m3,m4 publie
+    class m5,m6,m7,m8,m9,m10,m11 avenir
+    style l1 fill:none,stroke:none
+    style l2 fill:none,stroke:none
+    style l3 fill:none,stroke:none
+```
+
+<sub>En bleu : les modules publiés. En pointillés : les modules à venir.</sub>
+
+| Module | Séances | Projet | Statut |
+|---|---|---|---|
+| [1 · Linux, réseau et ton premier serveur](modules/01-linux-reseau-et-premier-serveur) | 7 | Projet 1 · ton serveur durci et automatisé | Publié |
+| [2 · Conteneurs : Docker, Compose et Traefik](modules/02-conteneurs-docker-compose-et-traefik) | 3 | Projet 2 · ton application en production sur ton sous-domaine | Publié |
+| [3 · Git et CI/CD](modules/03-git-et-ci-cd) | 3 | Projet 3 · chaque release se déploie toute seule | Publié |
+| [4 · Automatiser les serveurs avec Ansible](modules/04-automatiser-les-serveurs-avec-ansible) | 3 | Projet 4 · ton serveur reconstruit en une commande | Publié |
+| [5 · Certificats, PKI et secrets](modules/05-certificats-pki-et-secrets) | 3 | Projet 5 · des certificats sans surprise | À venir |
+| [6 · Données, sauvegardes et montées de version](modules/06-donnees-sauvegardes-et-montees-de-version) | 6 | Projets 6 et 7 · des sauvegardes prouvées, une montée de version sans perte | À venir |
+| [7 · Infrastructure as Code avec Terraform](modules/07-infrastructure-as-code-avec-terraform) | 6 | Projet 8 · toute ton infrastructure en code | À venir |
+| [8 · Kubernetes, Helm et GitOps](modules/08-kubernetes-helm-et-gitops) | 12 | Projet 9 · ta plateforme Kubernetes en GitOps | À venir |
+| [9 · Observabilité, SRE et DevSecOps](modules/09-observabilite-sre-et-devsecops) | 6 | Projet 10 · game day, post-mortem et pipeline sécurisée | À venir |
+| [10 · Parcours cloud (AWS ou Azure) et projet final](modules/10-parcours-cloud-aws-ou-azure-et-projet-final) | 12 par parcours | Projet final | À venir |
+| [11 · Soutenances et suite](modules/11-soutenances-et-suite) | 4 | La soutenance | À venir |
+
+### Module 1 · Linux, réseau et ton premier serveur
+
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [Atelier de lancement : ton poste DevOps, GitHub et le labo](modules/01-linux-reseau-et-premier-serveur/01-atelier-de-lancement) | mise en place du labo |
+| 2 | [Le métier DevOps et Linux : terminal, fichiers, utilisateurs et droits](modules/01-linux-reseau-et-premier-serveur/02-metier-devops-et-linux) | TP 1 · 6 tickets |
+| 3 | [Linux en profondeur : processus, services systemd, paquets, journaux et disques](modules/01-linux-reseau-et-premier-serveur/03-linux-en-profondeur) | TP 2 · 6 tickets |
+| 4 | [Atelier : administrer un serveur Linux](modules/01-linux-reseau-et-premier-serveur/04-atelier-administrer-un-serveur-linux) | TP 3 · 14 tickets |
+| 5 | [SSH et Bash : se connecter et automatiser proprement](modules/01-linux-reseau-et-premier-serveur/05-ssh-et-bash) | TP 4 · 8 tickets |
+| 6 | [Réseau pour DevOps : IP, ports, DNS, HTTP et TLS](modules/01-linux-reseau-et-premier-serveur/06-reseau-pour-devops) | TP 5 · 8 tickets |
+| 7 | [Atelier — Projet 1 : ton serveur durci et automatisé](modules/01-linux-reseau-et-premier-serveur/07-projet-1-serveur-durci) | Projet · 10 étapes |
+
+### Module 2 · Conteneurs : Docker, Compose et Traefik
+
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [Docker : images, conteneurs, volumes et réseaux](modules/02-conteneurs-docker-compose-et-traefik/01-docker) | TP 6 et TP 7 · 12 tickets |
+| 2 | [Docker Compose et Traefik : publier une application en HTTPS sur un vrai domaine](modules/02-conteneurs-docker-compose-et-traefik/02-docker-compose-et-traefik) | TP 8 · 6 tickets |
+| 3 | [Atelier — Projet 2 : ton application en production sur ton sous-domaine](modules/02-conteneurs-docker-compose-et-traefik/03-projet-2-application-en-production) | Projet · 9 étapes |
+
+### Module 3 · Git et CI/CD
+
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [Git en équipe : branches, rebase, pull requests et versions](modules/03-git-et-ci-cd/01-git-en-equipe) | TP 9 · 7 tickets |
+| 2 | [GitHub Actions : intégration et livraison continues](modules/03-git-et-ci-cd/02-github-actions) | 8 démonstrations |
+| 3 | [Atelier — Projet 3 : chaque release se déploie toute seule](modules/03-git-et-ci-cd/03-projet-3-chaque-release-se-deploie) | Projet · 7 étapes |
+
+### Module 4 · Automatiser les serveurs avec Ansible
+
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [Ansible : inventaires, playbooks et idempotence](modules/04-automatiser-les-serveurs-avec-ansible/01-ansible-inventaires-et-playbooks) | TP 10 · 5 tickets |
+| 2 | [Ansible avancé : rôles, Vault et tests](modules/04-automatiser-les-serveurs-avec-ansible/02-ansible-avance-roles-vault-et-tests) | Exercice et défi |
+| 3 | [Atelier — Projet 4 : ton serveur reconstruit en une commande](modules/04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande) | Projet · 7 étapes |
+
+Chaque séance a sa page : objectifs, cours (diapositives, support, déroulé de la séance), travaux pratiques et
+correction. Les séances des modules 5 à 11 sont listées sur la page de chaque module.
+
+## Projets
+
+Chaque module se termine par un projet, comme en entreprise : un dépôt GitHub à ton nom, déployé sur ta
+machine.
+
+### Projet 1 — Ton serveur durci et automatisé
+
+Le serveur est décrit en code dans ton dépôt : pare-feu, fail2ban, mises à jour automatiques, SSH, site
+HTTPS. Une commande le remet dans l'état décrit, autant de fois que nécessaire ; chaque push testé par la
+CI se déploie seul. [Module 1, séance 7](modules/01-linux-reseau-et-premier-serveur/07-projet-1-serveur-durci)
 
 ```mermaid
 flowchart LR
-    toi([Toi]) -- "git push" --> depot["GitHub<br/>ton dépôt serveur-durci"]
+    toi([Toi]) -- "git push" --> depot["GitHub<br/>dépôt serveur-durci"]
     depot -- "chaque push" --> ci["GitHub Actions<br/>ShellCheck · secrets · configurations"]
-    ci -- "SSH, clé bridée<br/>compte deploy" --> deployer
-    subgraph vm ["Ta VM Ubuntu 24.04"]
+    ci -- "SSH, clé restreinte<br/>compte deploy" --> deployer
+    subgraph vm ["Serveur Ubuntu 24.04"]
         deployer["serveur-durci-deployer<br/>git fetch + deployer.sh"]
-        deployer --> ssh["10-ssh<br/>clés seulement"]
+        deployer --> ssh["10-ssh<br/>clés uniquement"]
         deployer --> ufw["20-pare-feu<br/>ufw : 22, 80, 443"]
-        deployer --> f2b["30-fail2ban<br/>les robots bannis"]
-        deployer --> maj["40-mises-à-jour<br/>de sécurité, seules"]
+        deployer --> f2b["30-fail2ban"]
+        deployer --> maj["40-mises-à-jour<br/>de sécurité"]
         deployer --> site["50-site<br/>nginx + Let's Encrypt"]
     end
     internet((Internet)) -- "HTTPS" --> site
 ```
 
-### Projet 2 · La boutique Mboa Market en six conteneurs
+### Projet 2 — Ton application en production sur ton sous-domaine
 
-Toute la boutique dans un seul `compose.yaml` : une seule porte en HTTPS, la base sur un réseau
-interne, une sauvegarde chaque minute, et l'exercice d'incendie : tout détruire, puis restaurer.
-→ [module 09](modules/09-projet-2-boutique-docker-compose)
+Toute la boutique Mboa Market dans un seul `compose.yaml` : un point d'entrée unique en HTTPS, la base de
+données sur un réseau interne, une sauvegarde chaque minute, et un exercice de reprise après sinistre.
+[Module 2, séance 3](modules/02-conteneurs-docker-compose-et-traefik/03-projet-2-application-en-production)
 
 ```mermaid
 flowchart LR
     nav([Navigateur]) -- "HTTPS<br/>boutique.prénom.domaine" --> traefik
-    subgraph vm ["Ta VM · docker compose"]
+    subgraph vm ["Serveur · docker compose"]
         subgraph front ["réseau front"]
             traefik["Traefik v3<br/>Let's Encrypt"]
             frontend["frontend<br/>nginx"]
@@ -94,33 +183,34 @@ flowchart LR
     sauvegarde --> disque[("/var/backups")]
 ```
 
-### Projet 3 · Le CI/CD de la boutique, de `git push` à la production
+### Projet 3 — Chaque release se déploie toute seule
 
-La boutique du projet 2 reçoit sa chaîne complète : chaque pull request démarre la boutique sur une
-machine neuve ; chaque version publie ses images, sa release, puis met la production à jour après ton
-approbation. → [module 12](modules/12-projet-3-ci-cd-de-la-boutique)
+La boutique du projet 2 reçoit sa chaîne de livraison complète : chaque pull request démarre la boutique
+sur une machine neuve ; chaque version publie ses images et sa release, puis met la production à jour
+après approbation, avec retour arrière en une relance.
+[Module 3, séance 3](modules/03-git-et-ci-cd/03-projet-3-chaque-release-se-deploie)
 
 ```mermaid
 flowchart LR
-    dev([Toi]) -- "push · pull request" --> ci["CI<br/>la boutique démarre sur un runner neuf<br/>+ ton action attendre-reponse"]
+    dev([Toi]) -- "push · pull request" --> ci["CI<br/>la boutique démarre sur un runner neuf<br/>+ action attendre-reponse"]
     dev -- "tag v1.0.0" --> tests
     subgraph livraison ["Livraison"]
         direction LR
-        tests["Tests<br/>la même CI"] --> images["Images<br/>3 images sur ghcr.io"] --> release["Release<br/>notes de version"] --> prod["Production<br/>après ton approbation"]
+        tests["Tests<br/>la même CI"] --> images["Images<br/>3 images sur ghcr.io"] --> release["Release<br/>notes de version"] --> prod["Production<br/>après approbation"]
     end
-    prod -- "SSH, compte livreur<br/>une seule commande permise" --> vm["Ta VM<br/>la nouvelle version"]
+    prod -- "SSH, compte livreur<br/>une seule commande autorisée" --> vm["Serveur<br/>nouvelle version"]
     vm -. "vérifiée depuis Internet" .-> prod
 ```
 
-### Projet 4 · Un Jenkins en HTTPS par machine, livré par Ansible et GitHub Actions
+### Projet 4 — Ton serveur reconstruit en une commande
 
-Un mini-projet d'entreprise qui reprend tout Ansible : un rôle à toi, un rôle téléchargé, des
-collections, Galaxy, Vault, ansible-lint, Molecule, la préproduction puis la production.
-→ [module 15](modules/15-projet-4-jenkins-ansible-ci-cd)
+Un serveur Jenkins entièrement décrit en Ansible : un rôle écrit pour le projet, un rôle téléchargé, des
+collections, Vault, ansible-lint et Molecule, une préproduction et une production, livrées par GitHub
+Actions. [Module 4, séance 3](modules/04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande)
 
 ```mermaid
 flowchart LR
-    dev([Toi]) -- "pull request" --> ci["CI<br/>ansible-lint, puis Molecule<br/>un vrai Jenkins, testé puis jeté"]
+    dev([Toi]) -- "pull request" --> ci["CI<br/>ansible-lint, puis Molecule<br/>un Jenkins réel, testé puis supprimé"]
     dev -- "Run workflow<br/>environnement + machines" --> cd["Déploiement<br/>GitHub Actions"]
     cd -- "ansible-playbook<br/>SSH + Vault" --> j1 & j2
     subgraph preprod ["préproduction"]
@@ -132,88 +222,22 @@ flowchart LR
     ca["Autorité de certification<br/>clé chiffrée par Vault"] -. "signe le keystore" .-> j1 & j2
 ```
 
-## 🗺️ Le parcours
+Les projets suivants, du projet 5 au projet final, sont publiés avec leurs modules.
 
-Quatre parties, quinze modules, dans l'ordre de la formation. Chaque partie finit par son projet.
+## Le laboratoire
 
-```mermaid
-flowchart LR
-    subgraph A ["① Linux et le serveur"]
-        direction TB
-        m01["01 · Le métier DevOps et Linux"] --> m02["02 · Linux en profondeur"] --> m03["03 · Atelier : administrer un serveur"] --> m04["04 · SSH et Bash"] --> m05["05 · Réseau, DNS et HTTPS"] --> m06(["06 · Projet 1<br/>serveur durci"])
-    end
-    subgraph B ["② Les conteneurs"]
-        direction TB
-        m07["07 · Scripts shell et Docker"] --> m08["08 · Réseaux, volumes, Compose"] --> m09(["09 · Projet 2<br/>la boutique en Compose"])
-    end
-    subgraph C ["③ Git et la CI/CD"]
-        direction TB
-        m10["10 · Git et GitHub en équipe"] --> m11["11 · GitHub Actions"] --> m12(["12 · Projet 3<br/>le CI/CD de la boutique"])
-    end
-    subgraph D ["④ L'automatisation"]
-        direction TB
-        m13["13 · Ansible : l'introduction"] --> m14["14 · Rôles, Vault et tests"] --> m15(["15 · Projet 4<br/>Jenkins par Ansible"])
-    end
-    A --> B --> C --> D
-    classDef projet fill:#7c3aed,stroke:#5b21b6,color:#ffffff,font-weight:bold
-    class m06,m09,m12,m15 projet
-```
-
-## 📚 Les 15 modules
-
-Chaque module a sa page : le cours (diapos, support, déroulé de la séance), la pratique, et la correction.
-
-### ① Linux et le serveur
-
-| | Module | Tu y apprends | La pratique |
-|---|---|---|---|
-| 01 | [**Le métier DevOps et Linux**](modules/01-metier-devops-et-linux) | le terminal, l'arborescence, les utilisateurs, les groupes, les droits, `sudo` | 🧪 TP 1 · 6 tickets |
-| 02 | [**Linux en profondeur**](modules/02-linux-en-profondeur) | les processus, systemd, les paquets, les journaux, les disques, `cron` | 🧪 TP 2 · 6 tickets |
-| 03 | [**Atelier : administrer un serveur Linux**](modules/03-atelier-administrer-un-serveur-linux) | Nginx, un service systemd à toi, le reverse proxy, deux incidents de production | 🧪 TP 3 · 14 tickets |
-| 04 | [**SSH et Bash**](modules/04-ssh-et-bash) | les clés, durcir un serveur SSH sans s'enfermer dehors, des scripts qui se relancent sans dégât | 🧪 TP 4 · 8 tickets |
-| 05 | [**Réseau, DNS et HTTPS**](modules/05-reseau-dns-et-https) | le DNS de la racine à l'IP, les ports, nginx en reverse proxy, Let's Encrypt, `tcpdump` | 🧪 TP 5 · 8 tickets |
-| 06 | [**Projet 1 · Ton serveur durci**](modules/06-projet-1-serveur-durci) | le serveur en code : pare-feu, fail2ban, mises à jour, SSH, site HTTPS, CI, déploiement continu | 🏗️ 10 étapes |
-
-### ② Les conteneurs
-
-| | Module | Tu y apprends | La pratique |
-|---|---|---|---|
-| 07 | [**Scripts shell et Docker**](modules/07-scripts-shell-et-docker) | lire et écrire des scripts solides, ShellCheck ; images multi-étapes, non-root, healthcheck, volumes | 🧪 TP 6 + TP 7 · 12 tickets |
-| 08 | [**Docker : réseaux, volumes, Compose**](modules/08-docker-reseaux-volumes-compose) | deux conteneurs qui s'appellent par leur nom, les volumes, une application en un fichier | 🧪 TP 8 · 6 tickets |
-| 09 | [**Projet 2 · La boutique en Compose**](modules/09-projet-2-boutique-docker-compose) | six services, Traefik en HTTPS, réseaux séparés, sauvegarde et restauration, GitHub | 🏗️ 9 étapes |
-
-### ③ Git et la CI/CD
-
-| | Module | Tu y apprends | La pratique |
-|---|---|---|---|
-| 10 | [**Git et GitHub en équipe**](modules/10-git-et-github-en-equipe) | branches, rebase, conflits, `revert`, `reflog`, pull requests, versions | 🧪 TP 9 · 7 tickets |
-| 11 | [**GitHub Actions**](modules/11-github-actions) | workflows, tests, matrices, actions maison, SemVer, environnements, sécurité de la CI | 🎬 8 démos à rejouer |
-| 12 | [**Projet 3 · Le CI/CD de la boutique**](modules/12-projet-3-ci-cd-de-la-boutique) | la CI, ton action, les images sur ghcr.io, la release, la production avec approbation, le retour arrière | 🏗️ 7 étapes |
-
-### ④ L'automatisation
-
-| | Module | Tu y apprends | La pratique |
-|---|---|---|---|
-| 13 | [**Ansible : l'introduction**](modules/13-ansible-introduction) | inventaires, commandes ad hoc, playbooks, templates, idempotence | 🧪 TP 10 · 5 tickets |
-| 14 | [**Ansible : rôles, Vault et tests**](modules/14-ansible-roles-vault-et-tests) | rôles, Galaxy, collections, Vault, préproduction et production, ansible-lint, Molecule | 🏋️ exercice + défi |
-| 15 | [**Projet 4 · Jenkins par Ansible et GitHub Actions**](modules/15-projet-4-jenkins-ansible-ci-cd) | un rôle, un keystore, une autorité de certification, la CI et le déploiement choisi | 🏗️ 7 étapes |
-
-**72 tickets de TP et 26 étapes de projet**, tous vérifiés automatiquement sur ta machine.
-
-## 🧪 Le labo, sur ta machine
-
-Pendant la formation, le formateur installait chaque TP sur les machines des élèves depuis son
-ordinateur. Ici, **tu fais la même chose toi-même**, sur ta propre machine Ubuntu 24.04, avec `labo.sh` :
+Pendant la formation, le formateur installait chaque TP sur les machines des élèves. Ici, tu l'installes
+toi-même sur ta propre machine Ubuntu 24.04, avec `labo.sh` :
 
 ```bash
 git clone https://github.com/donaldte/devenir-devops-ingenieur.git
 cd devenir-devops-ingenieur
-sudo ./labo.sh preparer alice              # une fois : ton compte, le nom de ta machine
-sudo ./labo.sh installer tp01              # installe le TP 1 : la machine a ses « incidents »
+sudo ./labo.sh preparer alice              # une fois : ton compte et le nom de la machine
+sudo ./labo.sh installer tp01              # installe le TP 1 et ses incidents
 sudo labo-verifier tp01                    # ton score, ticket par ticket
 ```
 
-Le vérificateur regarde ta machine pour de vrai, et te dit précisément ce qui manque :
+Le vérificateur examine réellement la machine et indique ce qui reste à faire :
 
 ```text
 $ sudo labo-verifier tp01
@@ -232,109 +256,117 @@ Machine : alice · 07/12/2026 04:35
 Score : 4/6. Relance « sudo labo-verifier tp01 » après chaque correction.
 ```
 
-| Commande | Ce qu'elle fait |
+| Commande | Rôle |
 |---|---|
-| `./labo.sh liste` | les TP et les projets, module par module |
-| `sudo ./labo.sh installer tp05` | installe un TP ou un projet (ou le met à jour, sans toucher à ton travail) |
-| `sudo labo-verifier tp05` | vérifie ton travail, autant de fois que tu veux |
-| `sudo labo-reinitialiser tp05` | remet le TP à zéro : ton travail est renommé, jamais effacé |
+| `./labo.sh liste` | liste les TP et les projets, avec leur module et leur séance |
+| `sudo ./labo.sh installer tp05` | installe un TP ou un projet, ou le met à jour sans toucher à ton travail |
+| `sudo labo-verifier tp05` | vérifie ton travail, autant de fois que nécessaire |
+| `sudo labo-reinitialiser tp05` | remet le TP à zéro ; ton travail est renommé, jamais supprimé |
 
-➡️ **Le guide complet, avec la machine à créer : [DEMARRER.md](DEMARRER.md).**
+Le guide complet, avec la création de la machine : [DEMARRER.md](DEMARRER.md).
 
-## 🧰 Ce qu'il te faut
+## Prérequis
 
-| | Pour quoi | Coût |
+| Élément | Utilisation | Coût |
 |---|---|---|
-| 🖥️ **Une machine Ubuntu 24.04** à toi, dédiée au labo | tous les TP | gratuit en local ([Multipass](https://canonical.com/multipass)), ou 4 à 6 € par mois chez un hébergeur |
-| 🌍 **Une machine joignable depuis Internet** | le module 05 et les projets (HTTPS, déploiement par GitHub Actions) | la même, chez un hébergeur |
-| 🏷️ **Un nom de domaine** | le module 05 et les projets : `ton-prénom.ton-domaine` | quelques euros par an ([le guide](docs/nom-de-domaine.md)) |
-| 🐙 **Un compte GitHub** | à partir du module 03 | gratuit |
-| ⏱️ **Une quarantaine d'heures** | 15 séances de 2 à 4 heures, plus le temps des TP | |
+| Une machine Ubuntu 24.04 dédiée au labo | tous les TP | gratuit en local avec [Multipass](https://canonical.com/multipass), ou 4 à 6 € par mois chez un hébergeur |
+| Une machine accessible depuis Internet | à partir du TP 5, et pour les projets : HTTPS, déploiement par GitHub Actions | la même, chez un hébergeur |
+| Un nom de domaine | à partir du TP 5 : `prénom.ton-domaine` | quelques euros par an ([guide](docs/nom-de-domaine.md)) |
+| Un compte GitHub | dès le module 1 | gratuit |
 
-Pas besoin d'être développeur : on part de zéro. Il faut savoir utiliser un ordinateur, et accepter de
-taper des commandes.
+Aucune expérience préalable n'est requise : la formation part de zéro. Il faut seulement être à l'aise avec
+un ordinateur et prêt à travailler en ligne de commande.
 
-## 📁 Le dépôt
+## Organisation du dépôt
 
 ```text
 devenir-devops-ingenieur/
-├── DEMARRER.md                  préparer ta machine, installer ton premier TP
-├── labo.sh                      installer, vérifier, remettre à zéro un TP
-├── labo/                        le vérificateur commun et la remise à zéro
-├── docs/                        les guides : ton nom de domaine…
+├── DEMARRER.md                          préparer sa machine et installer son premier TP
+├── labo.sh                              installer, vérifier et réinitialiser un TP
+├── labo/                                le vérificateur commun et la réinitialisation
+├── docs/                                les guides (nom de domaine…)
 └── modules/
-    ├── 01-metier-devops-et-linux/
-    │   ├── README.md            le module : objectifs, cours, TP, correction
-    │   ├── cours/               diapos.pdf, support.pdf, le déroulé de la séance
-    │   ├── tp01/                le TP, tel qu'il s'installe (tickets, fichiers, vérificateur)
-    │   └── correction/          la correction, ticket par ticket
-    ├── 02-linux-en-profondeur/
-    ├── …
-    └── 15-projet-4-jenkins-ansible-ci-cd/
+    ├── 01-linux-reseau-et-premier-serveur/
+    │   ├── README.md                    le module : ses séances et son projet
+    │   ├── 01-atelier-de-lancement/
+    │   ├── 02-metier-devops-et-linux/
+    │   │   ├── README.md                la séance : objectifs, cours, TP, correction
+    │   │   ├── cours/                   diapos.pdf, support.pdf, déroulé de la séance
+    │   │   ├── tp01/                    le TP tel qu'il s'installe : tickets, fichiers, vérificateur
+    │   │   └── correction/              la correction, ticket par ticket
+    │   └── …
+    ├── 02-conteneurs-docker-compose-et-traefik/
+    └── …                                jusqu'au module 11
 ```
 
-## ❓ Questions fréquentes
+## Questions fréquentes
 
 <details>
-<summary><b>Je n'ai jamais touché à Linux. Est-ce pour moi ?</b></summary>
+<summary><b>Je débute sous Linux. La formation est-elle accessible ?</b></summary>
 
-Oui. Le module 01 commence par le terminal et `ls`. Les déroulés expliquent chaque commande morceau
-par morceau, et chaque TP te dit, ticket par ticket, ce qui manque encore.
+Oui. Le module 1 commence par le terminal. Les déroulés détaillent chaque commande, et le vérificateur
+indique, ticket par ticket, ce qui reste à faire.
 </details>
 
 <details>
-<summary><b>Je peux travailler sur mon ordinateur de tous les jours ?</b></summary>
+<summary><b>Puis-je travailler sur mon ordinateur personnel ?</b></summary>
 
-Non : les TP créent des comptes, des services et des règles de pare-feu. Prends une machine dédiée,
-une VM locale (Multipass, gratuit) ou un petit serveur chez un hébergeur. Si tu la casses, tu la
-recrées. [DEMARRER.md](DEMARRER.md) explique les deux.
+Non. Les TP créent des comptes, des services et des règles de pare-feu : utilise une machine dédiée, une VM
+locale (Multipass) ou un serveur chez un hébergeur, que tu peux recréer à tout moment.
+[DEMARRER.md](DEMARRER.md) détaille les deux options.
 </details>
 
 <details>
 <summary><b>Windows ou macOS ?</b></summary>
 
-Les deux marchent : ton ordinateur sert à ouvrir un terminal (PowerShell, Git Bash, ou le Terminal de
-macOS) et à te connecter en SSH à ta machine Ubuntu, où tout se passe.
+Les deux conviennent. Ton ordinateur sert à ouvrir un terminal (PowerShell, Git Bash ou Terminal) et à te
+connecter en SSH à la machine Ubuntu, sur laquelle tout se déroule.
 </details>
 
 <details>
-<summary><b>Pendant la formation, on parlait de « centrale » et de « formationdevops.xyz »…</b></summary>
+<summary><b>Les cours mentionnent « centrale » et « formationdevops.xyz ».</b></summary>
 
-`centrale` était la machine du formateur, et chaque élève avait `prénom.formationdevops.xyz`. Chez toi,
-c'est **ta** machine et **ton** domaine : `sudo ./labo.sh preparer alice --domaine mondomaine.com`, et
-partout où tu lis `formationdevops.xyz`, mets le tien.
+`centrale` était la machine du formateur, et chaque élève disposait de `prénom.formationdevops.xyz`. Chez
+toi, c'est ta machine et ton domaine : `sudo ./labo.sh preparer alice --domaine mondomaine.com`.
 </details>
 
 <details>
 <summary><b>Je bloque sur un ticket.</b></summary>
 
-1. Relis la ligne `→` sous le ticket dans `sudo labo-verifier` : elle dit ce qui manque.
-2. Regarde le passage du replay et le déroulé du module (`cours/deroule.md`).
-3. Ouvre la correction du module.
-4. Toujours bloqué ? [Ouvre une issue](https://github.com/donaldte/devenir-devops-ingenieur/issues/new/choose) : quelqu'un a peut-être eu le même souci.
+1. Lis l'indication sous le ticket dans `sudo labo-verifier`.
+2. Reprends le passage du replay et le déroulé de la séance (`cours/deroule.md`).
+3. Consulte la correction de la séance.
+4. Si le problème persiste, [ouvre une issue](https://github.com/donaldte/devenir-devops-ingenieur/issues/new/choose).
 </details>
 
 <details>
-<summary><b>Je peux faire les modules dans le désordre ?</b></summary>
+<summary><b>Puis-je suivre les modules dans un autre ordre ?</b></summary>
 
-Les modules s'appuient les uns sur les autres : le TP 7 suppose le pare-feu du projet 1, le TP 10
-utilise Docker, le projet 3 part de la boutique du projet 2. Suis l'ordre la première fois.
+Les modules s'appuient les uns sur les autres : le TP 7 suppose le pare-feu du projet 1, le TP 10 utilise
+Docker, le projet 3 part de la boutique du projet 2. Suis l'ordre la première fois.
 </details>
 
-## 🤝 Contribuer
+<details>
+<summary><b>Quand les modules suivants sont-ils publiés ?</b></summary>
 
-Une coquille, une commande qui ne marche plus, un TP qui casse sur une nouvelle version d'Ubuntu ?
-Ouvre une issue ou une pull request : [CONTRIBUTING.md](CONTRIBUTING.md) explique comment.
-Si cette formation t'aide, ⭐ **mets une étoile au dépôt** : c'est ce qui aide les autres à le trouver.
+Après leurs séances en direct : chaque module arrive ici avec ses supports, ses TP et ses corrections. La
+page de chaque module à venir liste déjà ses séances.
+</details>
 
-## 📜 Licence
+## Contribuer
 
-- Le **code** (scripts, TP, vérificateurs, corrections) : licence [MIT](LICENSE).
-- Les **contenus** (diapos, supports, déroulés, énoncés) : [CC BY-NC-SA 4.0](LICENSE-CONTENU.md). Tu
-  peux les utiliser et les partager en citant l'auteur, pas les vendre.
+Une erreur, une commande devenue obsolète, un TP qui ne fonctionne plus sur une nouvelle version
+d'Ubuntu : ouvre une issue ou une pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explique la démarche.
 
-## 👤 L'auteur
+## Licence
 
-Créé et enseigné par **Donald Tedom** ([@donaldte](https://github.com/donaldte)), ingénieur DevOps.
+- Le **code** (scripts, TP, vérificateurs, fichiers des corrections) est sous licence [MIT](LICENSE).
+- Les **contenus pédagogiques** (diapositives, supports, déroulés, énoncés) sont sous licence
+  [CC BY-NC-SA 4.0](LICENSE-CONTENU.md) : partage et adaptation autorisés avec attribution, sans usage
+  commercial.
 
-<p align="center"><sub>Mboa Market est une entreprise fictive. Toute ressemblance avec une vraie boutique de Douala ou de Montréal serait une heureuse coïncidence.</sub></p>
+## Auteur
+
+Formation conçue et animée par **Donald Tedom** ([@donaldte](https://github.com/donaldte)).
+
+<sub>Mboa Market est une entreprise fictive, créée pour la formation.</sub>

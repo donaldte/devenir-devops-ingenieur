@@ -53,10 +53,10 @@ normaliser() {
 	esac
 }
 
-# Le dossier du kit d'un TP : modules/<module>/<tp>/installer.sh
+# Le dossier du kit d'un TP : modules/<module>/<séance>/<tp>/installer.sh
 kit_de() {
 	local d
-	for d in "$ICI"/modules/*/"$1"; do
+	for d in "$ICI"/modules/*/*/"$1"; do
 		if [ -f "$d/installer.sh" ]; then
 			printf '%s' "$d"
 			return 0
@@ -85,13 +85,15 @@ titre_de() { # titre_de <dossier du kit>
 }
 
 liste() {
-	local kit tp module
+	local kit tp seance module
 	info "${gras}Les TP et les projets du labo${fin}"
-	for kit in "$ICI"/modules/*/*/installer.sh; do
+	for kit in "$ICI"/modules/*/*/*/installer.sh; do
 		tp=$(basename "$(dirname "$kit")")
 		[[ $tp =~ $NOM_TP ]] || continue
-		module=$(basename "$(dirname "$(dirname "$kit")")")
-		printf '  %s%-9s%s %s %s· module %s%s\n' "$gras" "$tp" "$fin" "$(titre_de "$(dirname "$kit")")" "$gris" "${module%%-*}" "$fin"
+		seance=$(basename "$(dirname "$(dirname "$kit")")")
+		module=$(basename "$(dirname "$(dirname "$(dirname "$kit")")")")
+		printf '  %s%-9s%s %s %s· module %s, séance %s%s\n' "$gras" "$tp" "$fin" "$(titre_de "$(dirname "$kit")")" "$gris" \
+			"$((10#${module%%-*}))" "$((10#${seance%%-*}))" "$fin"
 	done
 	info ""
 	info "Installer : sudo ./labo.sh installer tp01      Vérifier : sudo labo-verifier tp01"
@@ -230,7 +232,7 @@ preparer() {
 	if [ -f "$ETC/domaine" ]; then
 		info "   Domaine : $(cat "$ETC/domaine")   → ta machine : $nom.$(cat "$ETC/domaine")"
 	else
-		info "   Domaine : aucun pour l'instant (il en faudra un au module 5 : sudo ./labo.sh preparer --domaine mondomaine.com)"
+		info "   Domaine : aucun pour l'instant (il en faudra un à partir du TP 5 : sudo ./labo.sh preparer --domaine mondomaine.com)"
 	fi
 	info ""
 	info "Ensuite, travaille avec TON compte :"
@@ -272,7 +274,7 @@ installer() {
 
 	# Le même dossier que celui qu'envoyait tp.sh : le TP, le vérificateur commun, la remise à zéro.
 	DOSSIER=$(mktemp -d /tmp/labo.XXXXXX)
-	for d in "$ICI"/modules/*/*/installer.sh; do
+	for d in "$ICI"/modules/*/*/*/installer.sh; do
 		cp -R "$(dirname "$d")" "$DOSSIER/"
 	done
 	cp "$ICI/labo/labo-verifier" "$ICI/labo/labo-reinitialiser" "$DOSSIER/"

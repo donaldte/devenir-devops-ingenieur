@@ -1,6 +1,6 @@
-# 🏷️ Ton nom de domaine : de `mondomaine.com` à `https://alice.mondomaine.com`
+# Ton nom de domaine : de `mondomaine.com` à `https://alice.mondomaine.com`
 
-À partir du module 05, ta machine répond à un nom, en HTTPS, avec un vrai certificat Let's Encrypt.
+À partir du TP 5 (module 1, séance 6), ta machine répond à un nom, en HTTPS, avec un vrai certificat Let's Encrypt.
 Pendant la formation, chaque élève avait `prénom.formationdevops.xyz`. Chez toi, ce sera
 `alice.mondomaine.com` (avec ton prénom et ton domaine).
 
@@ -20,14 +20,14 @@ Advanced DNS*). Mets un TTL court (5 minutes) : tes corrections se verront vite.
 
 | Type | Nom (Host) | Valeur | Pour |
 |---|---|---|---|
-| A | `alice` | l'adresse IP de ton serveur | ta machine : `alice.mondomaine.com` (module 05, projet 1) |
+| A | `alice` | l'adresse IP de ton serveur | ta machine : `alice.mondomaine.com` (TP 5, projet 1) |
 | CNAME | `boutique.alice` | `alice.mondomaine.com.` | la boutique du projet 2 et du projet 3 |
 | CNAME | `jenkins.alice` | `alice.mondomaine.com.` | le Jenkins du projet 4 |
 
 Si tu viens d'acheter le domaine, supprime d'abord les enregistrements « de parking » que le
 registraire a mis (souvent un `CNAME www` et une redirection de `@`).
 
-Les exemples du cours 4 (facultatifs, pour t'exercer à `dig`) :
+Les exemples de la séance Réseau pour DevOps (facultatifs, pour t'exercer à `dig`) :
 
 | Type | Nom | Valeur | Ce que ça dit |
 |---|---|---|---|

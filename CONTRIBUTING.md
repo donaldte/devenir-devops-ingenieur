@@ -8,9 +8,9 @@ sur une nouvelle version d'Ubuntu ou de Docker : tout signalement aide les suiva
 [Ouvre une issue](https://github.com/donaldte/devenir-devops-ingenieur/issues/new/choose) et choisis le bon
 modèle :
 
-- **Un TP ou un projet ne marche pas** : le module, le TP, la commande lancée, et **ce qu'elle affiche**
+- **Un TP ou un projet ne marche pas** : le module et la séance, le TP, la commande lancée, et **ce qu'elle affiche**
   (copie le texte, pas une photo de l'écran). Ajoute la sortie de `sudo labo-verifier <tp>`.
-- **Une question sur le cours** : le module, le passage (diapo, ligne du déroulé), ta question.
+- **Une question sur le cours** : le module et la séance, le passage (diapo, ligne du déroulé), ta question.
 
 > Ne colle jamais un mot de passe, une clé privée, un jeton ou le contenu d'un fichier `.env` dans une issue.
 
@@ -28,6 +28,6 @@ modèle :
 
 ## Ce qui ne change pas
 
-- Les **corrections** restent dans le dossier `correction/` de chaque module, jamais dans l'énoncé.
+- Les **corrections** restent dans le dossier `correction/` de chaque séance, jamais dans l'énoncé.
 - Les **vérificateurs** ne corrigent jamais à la place de l'élève : ils disent ce qui manque.
 - Un TP ne touche jamais au SSH principal de la machine (port 22) ni ne l'enferme dehors.

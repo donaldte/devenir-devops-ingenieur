@@ -5,4 +5,4 @@
 *.jpg binary
 *.pptx binary
 # Garde sa ligne Windows (\r\n) : c'est le piège du ticket OPS-406 du TP 4.
-modules/04-ssh-et-bash/tp04/fichiers/equipe.txt -text
+**/tp04/fichiers/equipe.txt -text

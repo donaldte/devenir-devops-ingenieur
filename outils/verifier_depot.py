@@ -57,10 +57,13 @@ def liens():
     nb = 0
     for p in fichiers():
         rel = p.relative_to(RACINE)
-        # la documentation du dépôt ; pas les modèles des TP, qui parlent des dépôts des élèves
-        if p.suffix != ".md" or not (len(rel.parts) == 1 or rel.parts[0] == "docs"
-                                     or (rel.parts[0] == "modules" and p.name == "README.md"
-                                         and (len(rel.parts) == 3 or rel.parts[2] == "correction"))):
+        # la documentation du dépôt : les pages des modules et des séances, leurs cours et leurs corrections ;
+        # pas les modèles des TP, qui parlent des dépôts des élèves
+        doc = (len(rel.parts) == 1 or rel.parts[0] == "docs"
+               or (rel.parts[0] == "modules" and (
+                   (p.name == "README.md" and len(rel.parts) in (3, 4))
+                   or (len(rel.parts) == 5 and rel.parts[3] in ("cours", "correction")))))
+        if p.suffix != ".md" or not doc:
             continue
         dans_code = False
         for i, ligne in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
