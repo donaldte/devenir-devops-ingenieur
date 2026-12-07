@@ -1,0 +1,12 @@
+# Dependabot ouvre une pull request quand une de nos actions a une nouvelle version.
+# Elle passe par la CI, comme les nôtres ; on la lit, puis on la fusionne.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7                  # une version de moins d'une semaine attend : une version piégée est souvent repérée avant
+    commit-message:
+      prefix: ci

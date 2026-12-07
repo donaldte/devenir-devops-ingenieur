@@ -1,0 +1,24 @@
+#!/bin/sh
+# Le « GitHub » de l'équipe (posé par le TP 9) protège main, comme une règle de protection de
+# branche : pas de push --force, pas de suppression. Les autres branches sont libres.
+ref=$1
+ancien=$2
+nouveau=$3
+[ "$ref" = refs/heads/main ] || exit 0
+case "$nouveau" in
+*[!0]*) ;;
+*)
+	echo "main est protégé : on ne le supprime pas." >&2
+	exit 1
+	;;
+esac
+case "$ancien" in
+*[!0]*)
+	if ! git merge-base --is-ancestor "$ancien" "$nouveau"; then
+		echo "main est protégé : pas de push --force, l'histoire de main ne se réécrit pas." >&2
+		echo "Pour annuler un commit déjà sur main : git revert <commit>, puis git push." >&2
+		exit 1
+	fi
+	;;
+esac
+exit 0

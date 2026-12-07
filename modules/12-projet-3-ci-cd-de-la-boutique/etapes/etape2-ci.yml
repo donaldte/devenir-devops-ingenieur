@@ -1,0 +1,69 @@
+# La CI de Mboa Market : sur une machine neuve, la boutique démarre à partir du dépôt seul,
+# et on vérifie qu'elle répond. À chaque pull request et à chaque push sur main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}                        # par défaut, le jeton du run n'a aucun droit
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15                # au-delà, quelque chose est bloqué : on arrête
+    permissions:
+      contents: read                   # ce job n'a besoin que de lire le code
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # le jeton ne reste pas sur le disque
+
+      - name: Aucun secret dans le dépôt
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|\.sql\.gz$'; then
+            echo "::error::Un secret est dans Git (au-dessus) : git rm --cached, puis change les mots de passe."
+            exit 1
+          fi
+
+      - name: Un .env de test, avec des mots de passe jetables
+        run: |
+          cp .env.exemple .env
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+          sed -i "s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=$(openssl rand -hex 16)/" .env
+          sed -i "s/^MBOA_JETON=.*/MBOA_JETON=$(openssl rand -hex 16)/" .env
+          sed -i "s|^DOMAINE=.*|DOMAINE=localhost|" .env
+          sed -i "s|^DOSSIER_SAUVEGARDES=.*|DOSSIER_SAUVEGARDES=$RUNNER_TEMP/sauvegardes|" .env
+
+      - name: compose.yaml est valide
+        run: docker compose config --quiet
+
+      - name: Construire et démarrer les six services
+        run: docker compose up --detach --build --wait --wait-timeout 240
+
+      - name: L'API répond, à travers Traefik
+        uses: $/.github/actions/attendre-reponse
+        with:
+          adresse: https://localhost/api/sante
+          contient: '"etat":"ok"'
+          certificat: ignorer          # en CI, Traefik n'a pas de vrai certificat
+
+      - name: Le site répond
+        uses: $/.github/actions/attendre-reponse
+        with:
+          adresse: https://localhost/
+          contient: Mboa Market
+          certificat: ignorer
+
+      - name: Les journaux, si quelque chose a cassé
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail 50
+
+      - name: Tout arrêter
+        if: always()
+        run: docker compose down --volumes

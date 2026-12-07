@@ -1,0 +1,37 @@
+#!/bin/sh
+# Les tickets du TP 9 à chaque connexion (posé par tp/tp09/installer.sh).
+[ -x /usr/local/lib/labo-tp09/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp09/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp09/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp09/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 9%b · Git en équipe\n' "$cyan" "$gras" "$fin"
+printf '  %b──────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-901|★  |Tes réglages Git d'équipe
+OPS-902|★  |Une branche par sujet : la promo de Noël
+OPS-903|★★ |Rebase sur le main de l'équipe, avec un conflit
+OPS-904|★★ |Trois brouillons, un seul commit
+OPS-905|★★ |La fusion, et la version v1.1.0
+OPS-906|★★ |Annuler sans réécrire l'histoire
+OPS-907|★★ |Retrouver un travail perdu
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier  : %bless /srv/mboamarket/tickets/tp09.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/tp09/boutique%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier tp09%b\n' "$gras" "$fin"

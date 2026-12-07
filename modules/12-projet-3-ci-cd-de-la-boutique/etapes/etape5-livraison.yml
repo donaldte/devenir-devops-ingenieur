@@ -1,0 +1,106 @@
+# La livraison de Mboa Market. Elle démarre quand un tag de version arrive sur GitHub :
+#   git tag -a v1.0.0 -m "Mboa Market v1.0.0"
+#   git push origin v1.0.0
+# Tests (la CI) → Images (ghcr.io) → Release → Production (après ton approbation).
+name: Livraison
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]    # SemVer seulement : v1.2.3 ; ni v1.2, ni « essai »
+
+permissions: {}
+
+concurrency:
+  group: livraison                     # une livraison à la fois…
+  cancel-in-progress: false            # …et on n'en coupe jamais une au milieu
+
+jobs:
+  tests:
+    name: Tests
+    uses: $/.github/workflows/ci.yml   # la même CI que pour les pull requests
+    permissions:
+      contents: read
+
+  images:
+    name: Images
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write                  # pousser les images sur ghcr.io
+    env:
+      MBOA_VERSION: ${{ github.ref_name }}   # le tag (v1.2.3) devient le numéro des trois images
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Se connecter à ghcr.io, avec le jeton du run
+        env:
+          JETON: ${{ github.token }}   # valable jusqu'à la fin du job, pour ce dépôt seulement
+        run: echo "$JETON" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Construire et pousser les trois images
+        run: |
+          cp .env.exemple .env         # compose veut des valeurs ; aucune n'entre dans les images
+          docker compose build backend frontend sauvegarde
+          docker compose push backend frontend sauvegarde
+
+  release:
+    name: Release
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write                  # créer la release
+    steps:
+      - name: Créer la release, avec ses notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "La release $VERSION existe déjà."
+          else
+            gh release create "$VERSION" --verify-tag --generate-notes --title "Mboa Market $VERSION"
+          fi
+
+  production:
+    name: Production
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production                 # ton approbation d'abord ; ses secrets ne sortent qu'ici
+      url: https://boutique.${{ vars.SERVEUR }}
+    permissions: {}                    # aucun droit sur GitHub : ce job n'a que la clé du livreur
+    steps:
+      - name: La clé du livreur, et l'empreinte de la VM
+        env:
+          CLE: ${{ secrets.CLE_DEPLOIEMENT }}
+          HOTE_CONNU: ${{ vars.HOTE_CONNU }}
+          SERVEUR: ${{ vars.SERVEUR }}
+        run: |
+          if [ -z "$CLE" ] || [ -z "$HOTE_CONNU" ] || [ -z "$SERVEUR" ]; then
+            echo "::error::Dans l'environnement production, il manque le secret CLE_DEPLOIEMENT, ou les variables SERVEUR et HOTE_CONNU."
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$CLE" | tr -d '\r' > ~/.ssh/livreur
+          chmod 600 ~/.ssh/livreur
+          printf '%s\n' "$HOTE_CONNU" > ~/.ssh/known_hosts
+
+      - name: Livrer la version sur la VM
+        env:
+          SERVEUR: ${{ vars.SERVEUR }}
+          VERSION: ${{ github.ref_name }}
+        run: ssh -i ~/.ssh/livreur -o IdentitiesOnly=yes -o BatchMode=yes "livreur@$SERVEUR" "$VERSION"
+
+      - name: La nouvelle version répond, sur Internet
+        uses: $/.github/actions/attendre-reponse
+        with:
+          adresse: https://boutique.${{ vars.SERVEUR }}/api/
+          contient: '"version":"${{ github.ref_name }}"'

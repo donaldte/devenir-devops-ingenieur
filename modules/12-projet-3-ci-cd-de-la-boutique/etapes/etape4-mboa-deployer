@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# mboa-deployer : met une version de Mboa Market en production, sur cette VM.
+#
+#   sudo mboa-deployer v1.2.0
+#
+# GitHub Actions le lance par ssh, sous le compte livreur. Trois verrous :
+#   1. authorized_keys : la clé de livreur ne lance que ce script, rien d'autre ;
+#   2. sudoers : livreur ne le lance en root qu'avec une version vX.Y.Z ;
+#   3. ce script : il revérifie la version, et ne fait que livrer.
+# Posé sur la VM par : sudo install -m 755 deploiement/mboa-deployer /usr/local/sbin/mboa-deployer
+set -euo pipefail
+
+PRODUCTION=/srv/mboa-market # le dossier de la production : personne n'y modifie rien à la main
+version=${1:-}
+
+erreur() {
+	echo "mboa-deployer : $*" >&2
+	exit 1
+}
+
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || erreur "il faut une version, comme v1.2.0 (reçu : « $version »)"
+[ "$(id -u)" -eq 0 ] || erreur "lance-le avec sudo"
+[ -f "$PRODUCTION/.env" ] || erreur "il manque $PRODUCTION/.env (le dossier de la production, étape 4)"
+cd "$PRODUCTION"
+
+echo "1. Le code de $version, depuis GitHub"
+git fetch --quiet --tags origin
+git rev-parse --quiet --verify "refs/tags/$version" > /dev/null || erreur "le tag $version n'existe pas sur GitHub"
+git -c advice.detachedHead=false checkout --quiet --force "refs/tags/$version"
+
+echo "2. Le numéro de version, dans .env"
+sed -i '/^MBOA_VERSION=/d' .env
+echo "MBOA_VERSION=$version" >> .env
+
+echo "3. Les trois images $version, depuis ghcr.io"
+docker compose pull --quiet backend frontend sauvegarde
+
+echo "4. Les services qui changent redémarrent (les autres ne bougent pas)"
+docker compose up --detach --no-build --remove-orphans --wait --wait-timeout 180
+
+echo "Fait : $version est en production."
+docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'

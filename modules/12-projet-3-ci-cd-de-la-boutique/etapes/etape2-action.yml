@@ -1,0 +1,38 @@
+# Notre action : attendre qu'une adresse réponde, avec le texte attendu.
+# Elle sert deux fois : dans la CI (la boutique de test) et après la livraison (la vraie boutique).
+name: Attendre une réponse
+description: "Interroge une adresse toutes les 2 secondes, une minute au plus, jusqu'à ce que la réponse contienne le texte attendu"
+
+inputs:
+  adresse:
+    description: "L'adresse à interroger, par exemple https://localhost/api/sante"
+    required: true
+  contient:
+    description: "Le texte que la réponse doit contenir"
+    required: true
+  certificat:
+    description: "verifier (par défaut) ou ignorer (en CI, où Traefik n'a pas de vrai certificat)"
+    default: verifier
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:                             # les valeurs entrent par env, jamais collées dans le script
+        ADRESSE: ${{ inputs.adresse }}
+        CONTIENT: ${{ inputs.contient }}
+        CERTIFICAT: ${{ inputs.certificat }}
+      run: |
+        options=(--silent --show-error --fail --max-time 5)
+        if [ "$CERTIFICAT" = ignorer ]; then options+=(--insecure); fi
+        for essai in $(seq 1 30); do
+          reponse=$(curl "${options[@]}" "$ADRESSE" 2>&1 | tr '\n' ' ') || true
+          if grep -qF -- "$CONTIENT" <<< "$reponse"; then
+            echo "✅ $ADRESSE répond : ${reponse:0:160}"
+            exit 0
+          fi
+          echo "Essai $essai/30 : pas encore (${reponse:0:160})"
+          sleep 2
+        done
+        echo "::error::$ADRESSE ne répond pas « $CONTIENT », même après une minute"
+        exit 1

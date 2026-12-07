@@ -1,0 +1,4 @@
+# Plan B : on est revenu à « uses: ./ ». zizmor recommande « $/ » (audit self-repository) : on le sait.
+rules:
+  self-repository:
+    disable: true

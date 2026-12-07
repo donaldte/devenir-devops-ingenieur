@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# labo-verifier tp09 : vérifie le TP 9 (Git en équipe).
+#   sudo labo-verifier tp09           le détail, ticket par ticket
+#   sudo labo-verifier tp09 --court   une ligne pour « tp.sh notes » : tp09 2/7 OPS-901=ok …
+#
+# Il ne change rien : il lit la configuration Git de l'élève, sa copie de travail (~/tp09/boutique)
+# et le dépôt d'équipe (~/tp09/origine.git). Les tickets faits sur une branche (902, 903, 904, 907),
+# une fois validés, restent acquis (dans /var/lib/labo-tp09/acquis) : on supprime une branche
+# fusionnée, c'est normal.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp09" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp09
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 9 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+COPIE="$MAISON/tp09/boutique"
+EQUIPE="$MAISON/tp09/origine.git"
+ACQUIS="$VAR/acquis"
+
+PROMO="Panettone de Noël;3500"
+CAFE="Café de l'Ouest 250 g;2000"
+MAUVAIS="fix: prix du riz à 45 000 FCFA"
+TVA_SUJET="fix: TVA à 19,25 %"
+CONVENTIONNEL='^(feat|fix|docs|chore|refactor|test|style|perf|build|ci)(\([^)]+\))?!?: .+'
+FEAT='^feat(\([^)]+\))?!?: .+'
+
+# g DÉPÔT … : git sur un dépôt de l'élève (root lit le dépôt d'un autre compte : safe.directory).
+g() {
+	local depot=$1
+	shift
+	timeout 20 git -c safe.directory='*' -C "$depot" "$@" 2> /dev/null
+}
+# config_eleve CLÉ : la configuration globale de l'élève (~/.gitconfig ou ~/.config/git/config)
+# (depuis sa maison : le dossier courant de sudo, ou de tp.sh notes, peut lui être fermé)
+config_eleve() { (cd "$MAISON" && runuser -u "$ELEVE" -- env HOME="$MAISON" git config --global --get "$1" 2> /dev/null); }
+existe() { g "$1" rev-parse -q --verify "$2^{commit}" > /dev/null; }
+fichier_a() { g "$1" show "$2:$3"; } # fichier_a DÉPÔT RÉVISION CHEMIN : le contenu, à cette révision
+contient_ligne() { # (le contenu d'abord, puis grep : avec pipefail, « git | grep -q » peut échouer)
+	local contenu
+	contenu=$(fichier_a "$1" "$2" "$3") || return 1
+	grep -qxF -- "$4" <<< "$contenu"
+}
+# le commit de l'équipe qui porte ce sujet, sur main (dans le dépôt d'équipe)
+# (le sujet exact : « Revert "fix: …" » contient aussi le texte cherché ; le plus ancien, s'il y en a deux)
+commit_equipe() { g "$EQUIPE" log --format='%H %s' main | awk -v s="$1" 'substr($0, index($0, " ") + 1) == s { print $1 }' | tail -n 1; }
+acquis() { [ -f "$ACQUIS/$1" ]; }
+# La promo est-elle déjà dans main (fusionnée, la branche supprimée) ? Le commit qui a ajouté la ligne.
+promo_dans_main() { g "$EQUIPE" log --format=%H -S"$PROMO" main | tail -n 1; }
+retenir() { install -d -m 755 "$ACQUIS" && touch "$ACQUIS/$1"; }
+copie_prete() {
+	if [ ! -d "$COPIE/.git" ] || [ ! -d "$EQUIPE" ]; then
+		pourquoi="ton dossier tp09 est incomplet : sudo labo-reinitialiser tp09 (ton ancien dossier sera mis de côté)"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-901
+ops901() {
+	local nom courriel rebase editeur alias
+	nom=$(config_eleve user.name)
+	courriel=$(config_eleve user.email)
+	if [ -z "$nom" ] || [ -z "$courriel" ]; then
+		pourquoi="ton identité : git config --global user.name \"Ton Prénom Ton Nom\" et user.email (l'adresse noreply de GitHub)"
+		return 1
+	fi
+	rebase=$(config_eleve pull.rebase)
+	if [ "$rebase" != true ]; then
+		pourquoi="git pull doit rebaser au lieu de fusionner : git config --global pull.rebase true"
+		return 1
+	fi
+	editeur=$(config_eleve core.editor)
+	if [ -z "$editeur" ]; then
+		pourquoi="choisis ton éditeur pour les messages et le rebase -i : git config --global core.editor nano"
+		return 1
+	fi
+	alias=$(config_eleve alias.lg)
+	if [[ $alias != *log* ]]; then
+		pourquoi="l'alias lg : git config --global alias.lg \"log --oneline --graph --all\""
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-902
+ops902() {
+	local sujets sujet
+	if acquis OPS-902; then
+		note="acquis"
+		return 0
+	fi
+	copie_prete || return 1
+	if ! existe "$COPIE" refs/heads/feature/promo-noel; then
+		if [ -n "$(promo_dans_main)" ]; then
+			# Déjà fusionnée dans main, et la branche supprimée : on juge le commit de la promo.
+			sujet=$(g "$EQUIPE" log -1 --format=%s "$(promo_dans_main)")
+			if [[ $sujet =~ $FEAT ]]; then
+				retenir OPS-902
+				return 0
+			fi
+			pourquoi="le commit de la promo, dans main, s'appelle « $sujet » : il fallait un message « feat: … »"
+			return 1
+		fi
+		pourquoi="pas de branche feature/promo-noel : git switch -c feature/promo-noel (depuis main)"
+		return 1
+	fi
+	if ! contient_ligne "$COPIE" feature/promo-noel catalogue.csv "$PROMO"; then
+		pourquoi="la ligne « $PROMO » n'est pas dans catalogue.csv, sur feature/promo-noel (et commitée ?)"
+		return 1
+	fi
+	sujets=$(g "$COPIE" log --format=%s feature/promo-noel --not main refs/remotes/origin/main)
+	if [ -z "$sujets" ] && [ -n "$(promo_dans_main)" ]; then
+		sujets=$(g "$EQUIPE" log -1 --format=%s "$(promo_dans_main)")
+	fi
+	if [ -z "$sujets" ]; then
+		pourquoi="feature/promo-noel n'a aucun commit à elle : git add catalogue.csv && git commit -m \"feat: …\""
+		return 1
+	fi
+	while IFS= read -r sujet; do
+		if ! [[ $sujet =~ $CONVENTIONNEL ]]; then
+			pourquoi="« $sujet » n'est pas un message Conventional Commits (feat: …) : git commit --amend sur ta branche"
+			return 1
+		fi
+	done <<< "$sujets"
+	if ! grep -qE '^feat(\([^)]+\))?!?: ' <<< "$sujets"; then
+		pourquoi="une promo, c'est une fonctionnalité : un commit « feat: … »"
+		return 1
+	fi
+	if ! existe "$EQUIPE" refs/heads/feature/promo-noel && [ -z "$(promo_dans_main)" ]; then
+		pourquoi="la branche n'est pas sur le dépôt d'équipe : git push -u origin feature/promo-noel"
+		return 1
+	fi
+	retenir OPS-902
+}
+
+# --------------------------------------------------------------- OPS-903
+ops903() {
+	local cafe locale distante promo
+	if acquis OPS-903; then
+		note="acquis"
+		return 0
+	fi
+	copie_prete || return 1
+	cafe=$(commit_equipe "feat: le café de l'Ouest au catalogue")
+	if ! existe "$COPIE" refs/heads/feature/promo-noel; then
+		# Déjà fusionnée dans main, la branche supprimée : main doit être une ligne droite, la promo
+		# après le café, et les deux lignes gardées.
+		promo=$(promo_dans_main)
+		if [ -n "$promo" ] && [ -n "$cafe" ] && g "$EQUIPE" merge-base --is-ancestor "$cafe" "$promo" &&
+			[ "$(g "$EQUIPE" rev-list --merges --count main)" = 0 ] && contient_ligne "$EQUIPE" main catalogue.csv "$CAFE"; then
+			retenir OPS-903
+			return 0
+		fi
+		pourquoi="d'abord OPS-902 : la branche feature/promo-noel"
+		return 1
+	fi
+	if [ -z "$cafe" ] || ! g "$COPIE" merge-base --is-ancestor "$cafe" feature/promo-noel; then
+		pourquoi="feature/promo-noel ne contient pas encore le travail d'Awa (le café) : git fetch, puis git rebase origin/main"
+		return 1
+	fi
+	if [ "$(g "$COPIE" rev-list --merges --count "$cafe..feature/promo-noel")" != 0 ]; then
+		pourquoi="feature/promo-noel a un commit de fusion : on voulait un rebase (git rebase origin/main), pas un merge"
+		return 1
+	fi
+	if grep -qE '^(<<<<<<<|=======$|>>>>>>>)' <<< "$(fichier_a "$COPIE" feature/promo-noel catalogue.csv)"; then
+		pourquoi="catalogue.csv a encore des marqueurs de conflit (<<<<<<< ======= >>>>>>>) : édite, git add, git rebase --continue"
+		return 1
+	fi
+	if ! contient_ligne "$COPIE" feature/promo-noel catalogue.csv "$CAFE" || ! contient_ligne "$COPIE" feature/promo-noel catalogue.csv "$PROMO"; then
+		pourquoi="le conflit doit garder les DEUX lignes : « $CAFE » et « $PROMO »"
+		return 1
+	fi
+	locale=$(g "$COPIE" rev-parse feature/promo-noel)
+	distante=$(g "$EQUIPE" rev-parse -q --verify refs/heads/feature/promo-noel)
+	if [ "$locale" != "$distante" ]; then
+		pourquoi="la branche rebasée n'est pas sur le dépôt d'équipe : git push --force-with-lease (jamais --force)"
+		return 1
+	fi
+	retenir OPS-903
+}
+
+# --------------------------------------------------------------- OPS-904
+ops904() {
+	local nombre sujet attendu
+	if acquis OPS-904; then
+		note="acquis"
+		return 0
+	fi
+	copie_prete || return 1
+	if ! existe "$COPIE" refs/heads/feature/livraison; then
+		pourquoi="la branche feature/livraison a disparu : git reflog la retrouve (git branch feature/livraison <commit>)"
+		return 1
+	fi
+	nombre=$(g "$COPIE" rev-list --count feature/livraison --not main refs/remotes/origin/main)
+	if [ "$nombre" != 1 ]; then
+		pourquoi="feature/livraison a $nombre commits à elle : il en faut un seul (git rebase -i main : pick le premier, fixup les autres)"
+		return 1
+	fi
+	sujet=$(g "$COPIE" log -1 --format=%s feature/livraison)
+	if ! [[ $sujet =~ $FEAT ]] || [[ ${sujet,,} == *wip* ]]; then
+		pourquoi="le message du commit est « $sujet » : il faut un vrai message, en feat: (reword dans le rebase -i, ou git commit --amend)"
+		return 1
+	fi
+	attendu=$'Livraison gratuite dès 20 000 FCFA\nZones : Douala, Yaoundé'
+	if [ "$(fichier_a "$COPIE" feature/livraison livraison.txt)" != "$attendu" ]; then
+		pourquoi="livraison.txt n'a plus le même contenu qu'avant le rangement : un rebase -i range les commits, il ne change pas le résultat"
+		return 1
+	fi
+	retenir OPS-904
+}
+
+# --------------------------------------------------------------- OPS-905
+ops905() {
+	local type tague
+	copie_prete || return 1
+	if ! contient_ligne "$EQUIPE" main catalogue.csv "$PROMO"; then
+		pourquoi="main, sur le dépôt d'équipe, n'a pas encore la promo : git switch main, git pull, git merge --ff-only feature/promo-noel, git push"
+		return 1
+	fi
+	if [ "$(g "$EQUIPE" rev-list --merges --count main)" != 0 ]; then
+		pourquoi="main a un commit de fusion : la branche devait arriver en avance rapide (git merge --ff-only, après le rebase)"
+		return 1
+	fi
+	type=$(g "$EQUIPE" cat-file -t refs/tags/v1.1.0)
+	if [ -z "$type" ]; then
+		pourquoi="pas de version v1.1.0 sur le dépôt d'équipe : git tag -a v1.1.0 -m \"…\", puis git push origin v1.1.0"
+		return 1
+	fi
+	if [ "$type" != tag ]; then
+		pourquoi="v1.1.0 est un tag léger : il faut un tag annoté (git tag -d v1.1.0, git push origin :v1.1.0, puis git tag -a v1.1.0 -m \"…\")"
+		return 1
+	fi
+	tague=$(g "$EQUIPE" rev-parse "refs/tags/v1.1.0^{commit}")
+	if ! contient_ligne "$EQUIPE" "$tague" catalogue.csv "$PROMO" || ! g "$EQUIPE" merge-base --is-ancestor "$tague" main; then
+		pourquoi="v1.1.0 doit marquer un commit de main qui contient la promo"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-906
+ops906() {
+	local mauvais
+	copie_prete || return 1
+	mauvais=$(commit_equipe "$MAUVAIS")
+	if [ -z "$mauvais" ]; then
+		pourquoi="le commit « $MAUVAIS » n'est plus dans main : son histoire a été réécrite. Sur main, on annule avec git revert"
+		return 1
+	fi
+	if contient_ligne "$EQUIPE" main catalogue.csv "Riz parfumé 5 kg;45000" || ! contient_ligne "$EQUIPE" main catalogue.csv "Riz parfumé 5 kg;4500"; then
+		pourquoi="sur main, le riz est encore à 45 000 FCFA : git revert $(cut -c1-7 <<< "$mauvais"), puis git push"
+		return 1
+	fi
+	if ! grep -q '^Revert ' <<< "$(g "$EQUIPE" log --format=%s "$mauvais..main")"; then
+		pourquoi="le prix est corrigé, mais pas par un revert : git revert garde la trace de l'annulation (« Revert … »)"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-907
+ops907() {
+	local sujet
+	if acquis OPS-907; then
+		note="acquis"
+		return 0
+	fi
+	copie_prete || return 1
+	if ! existe "$COPIE" refs/heads/fix/tva; then
+		pourquoi="la branche fix/tva n'existe plus : git reflog montre son commit (« $TVA_SUJET »), puis git branch fix/tva <commit>"
+		return 1
+	fi
+	sujet=$(g "$COPIE" log -1 --format=%s fix/tva)
+	if [ "$sujet" != "$TVA_SUJET" ] || [ "$(fichier_a "$COPIE" fix/tva tva.txt)" != "TVA;19,25 %" ]; then
+		pourquoi="fix/tva doit pointer sur le commit « $TVA_SUJET » retrouvé dans le reflog (git branch -f fix/tva <commit>)"
+		return 1
+	fi
+	retenir OPS-907
+}
+
+TICKETS=(
+	"OPS-901|★  |Tes réglages Git d'équipe"
+	"OPS-902|★  |Une branche par sujet : la promo de Noël"
+	"OPS-903|★★ |Rebase sur le main de l'équipe, avec un conflit"
+	"OPS-904|★★ |Trois brouillons, un seul commit"
+	"OPS-905|★★ |La fusion, et la version v1.1.0"
+	"OPS-906|★★ |Annuler sans réécrire l'histoire"
+	"OPS-907|★★ |Retrouver un travail perdu"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	note=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre${note:+  ${gris}($note)${fin}}")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp09 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 9 · Git en équipe%s   %s(%s, %s)%s\n\n' "$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp09.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

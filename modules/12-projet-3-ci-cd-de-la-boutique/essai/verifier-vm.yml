@@ -1,0 +1,29 @@
+# La répétition seulement (dépôt d'essai) : centrale répond-elle à GitHub sur le port 22 ?
+# Le job Production de l'atelier entrera par là ; s'il ne passe pas ici, il ne passera pas en classe.
+name: Les VM, vues de GitHub
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  port-22:
+    name: Le port 22 de centrale, depuis un runner GitHub
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: L'empreinte de centrale, vue d'Internet
+        env:
+          SERVEUR: centrale.formationdevops.xyz
+        run: |
+          ligne=$(ssh-keyscan -T 15 -t ed25519 "$SERVEUR" 2> /dev/null) || true
+          if [ -z "$ligne" ]; then
+            echo "::error::$SERVEUR ne répond pas sur le port 22 depuis GitHub : la production échouera (pare-feu ? VM éteinte ?)"
+            exit 1
+          fi
+          echo "$ligne"
+          ssh-keygen -lf - <<< "$ligne"
+          echo "Compare avec, sur centrale : ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
