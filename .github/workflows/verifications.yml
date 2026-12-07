@@ -1,0 +1,36 @@
+# Les vérifications du dépôt : à chaque push sur main et à chaque pull request.
+name: Vérifications
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: Les scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: La syntaxe de chaque script
+        run: python3 outils/verifier_depot.py syntaxe
+
+      - name: ShellCheck sur labo.sh
+        run: shellcheck labo.sh
+
+  liens:
+    name: Les liens de la documentation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Chaque lien relatif mène à un fichier
+        run: python3 outils/verifier_depot.py liens
