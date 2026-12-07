@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# mboa-deployer : la seule chose que la CI a le droit de faire sur la passerelle (TP 4).
+#
+# Avec command="/usr/local/bin/mboa-deployer" devant sa clé, dans authorized_keys,
+# SSH lance ce programme à la place de ce que la CI demande. Ce qu'elle avait
+# demandé reste lisible dans la variable SSH_ORIGINAL_COMMAND.
+set -euo pipefail
+
+printf 'mboa-deployer : déploiement de Mboa Market sur %s, le %s\n' "$(hostname -s)" "$(date '+%d/%m/%Y à %H:%M')"
+if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
+	printf 'mboa-deployer : la commande demandée (%s) est ignorée\n' "$SSH_ORIGINAL_COMMAND"
+fi

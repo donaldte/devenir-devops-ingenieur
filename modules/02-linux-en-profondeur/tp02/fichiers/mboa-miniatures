@@ -1,0 +1,5 @@
+#!/bin/bash
+# mboa-miniatures : génère les miniatures des photos des produits.
+# Version 0.9 : sur une photo corrompue, elle tourne en rond sans fin.
+echo "mboa-miniatures : génération des miniatures des photos…"
+while :; do :; done

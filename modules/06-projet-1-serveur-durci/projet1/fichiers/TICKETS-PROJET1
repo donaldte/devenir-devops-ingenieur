@@ -1,0 +1,163 @@
+Projet 1 · Ton serveur durci et automatisé, en code sur GitHub
+════════════════════════════════════════════════════════════════
+
+Ta VM devient un serveur de production, décrit en code dans TON dépôt GitHub :
+
+    https://github.com/<ton compte>/serveur-durci      le dépôt, public
+    /opt/serveur-durci                                 sa copie sur ta VM
+    https://<ton prénom>.formationdevops.xyz           ce qu'il sert
+
+Une commande remet le serveur dans l'état que décrit le dépôt, autant de fois que tu veux :
+
+    sudo serveur-durci-deployer      prend la dernière version de main sur GitHub, et déploie
+    sudo /opt/serveur-durci/deployer.sh --essai     ce qui changerait, sans rien changer
+
+Ta boucle de travail : tu modifies le dépôt (sur ton ordinateur, ou sur github.com),
+tu pousses sur main, la CI teste, puis tu déploies sur ta VM.
+
+Vérifie ton travail autant de fois que tu veux :  sudo labo-verifier projet1
+
+Quatre règles :
+  1. Le serveur ne se modifie que par GitHub. Jamais à la main dans /opt/serveur-durci.
+  2. Garde toujours une session SSH ouverte quand tu touches au pare-feu ou à SSH.
+  3. Pas de secret sur GitHub : ni config.env, ni clé privée. Le dépôt est public.
+  4. N'essaie pas de te faire bannir par fail2ban pour voir : il coupe toutes tes sessions.
+     (Si ça arrive : /opt/serveur-durci/docs/runbook.md.)
+
+
+P1-01 ★   Ton dépôt sur GitHub, et sur ton serveur
+──────────────────────────────────────────────────────────────────
+Sur GitHub, ouvre le modèle du formateur (le lien est dans le groupe), puis
+« Use this template » → « Create a new repository » : nom serveur-durci,
+Public. Puis, sur ta VM :
+
+    sudo git clone https://github.com/<ton compte>/serveur-durci.git /opt/serveur-durci
+    cd /opt/serveur-durci
+    sudo cp config.env.exemple config.env
+    sudo nano config.env                  # ton e-mail
+    sudo ./deployer.sh
+
+Terminé quand /opt/serveur-durci est un clone de TON dépôt (public, pas du
+modèle), avec un config.env qui n'est pas dans Git, et que le serveur a la
+dernière version de main.
+
+Indice : sudo git -C /opt/serveur-durci remote -v, et git status.
+
+
+P1-02 ★   La CI est verte
+──────────────────────────────────────────────────────────────────
+À chaque push, GitHub Actions teste ton code (bash -n, ShellCheck), cherche
+des secrets, et teste tes configurations sur un Ubuntu 24.04 neuf.
+
+Terminé quand la CI du commit qui tourne sur ton serveur est verte.
+
+Indice : l'onglet Actions de ton dépôt ; clique sur l'étape rouge pour lire
+l'erreur. Le même test des configurations, sur ta VM :
+sudo ./tests/configurations.sh
+
+
+P1-03 ★★  Le pare-feu, sans t'enfermer dehors
+──────────────────────────────────────────────────────────────────
+Écris modules/20-pare-feu.sh : ce qu'il doit faire est écrit dedans.
+
+Terminé quand ufw est actif, refuse par défaut ce qui entre, n'ouvre que 22,
+80 et 443 en TCP (aucune autre règle), et que tu as confirmé depuis une
+DEUXIÈME session :  sudo /opt/serveur-durci/deployer.sh --confirmer
+
+Indice : sudo ufw show added, sudo ufw status verbose. Le filet de 5 minutes
+est déjà écrit : activer_pare_feu, dans lib/commun.sh. Ouvre d'abord, retire
+ensuite.
+
+
+P1-04 ★★  fail2ban fait taire les robots
+──────────────────────────────────────────────────────────────────
+Écris fichiers/fail2ban/serveur-durci.local et modules/30-fail2ban.sh.
+
+Terminé quand la prison sshd est active, avec 5 échecs au plus, comptés sur
+10 minutes au moins, et un bannissement d'au moins 1 heure.
+
+Indice : sudo fail2ban-client status sshd (dans une heure, tu y verras de
+vrais robots), sudo fail2ban-client get sshd bantime.
+
+
+P1-05 ★   Les mises à jour de sécurité s'installent seules
+──────────────────────────────────────────────────────────────────
+Écris fichiers/apt/52serveur-durci et modules/40-mises-a-jour.sh.
+
+Terminé quand apt met à jour la liste des paquets et installe les mises à
+jour de sécurité chaque jour, et que ta décision pour le redémarrage
+automatique est écrite (et expliquée dans docs/decisions.md).
+
+Indice : apt-config dump | grep -i -e periodic -e reboot,
+systemctl list-timers 'apt-daily*', sudo unattended-upgrade --dry-run
+
+
+P1-06 ★★  SSH par clé seulement, décrit dans le dépôt
+──────────────────────────────────────────────────────────────────
+Écris fichiers/ssh/10-serveur-durci.conf et modules/10-ssh.sh.
+
+Terminé quand sudo sshd -T montre passwordauthentication no,
+kbdinteractiveauthentication no, permitrootlogin without-password (ou no),
+logingracetime 30 (ou moins), x11forwarding no, et que le fichier de
+/etc/ssh/sshd_config.d/ est celui du dépôt.
+
+Indice : la méthode du TP 4, avec poser_teste … sshd -t. Garde ta session
+ouverte, et teste avec une deuxième.
+
+
+P1-07 ★★  Ton site du TP 5, rejoué par le dépôt
+──────────────────────────────────────────────────────────────────
+Écris fichiers/nginx/site.conf à partir de ton site du TP 5 (le module
+modules/50-site.sh est complet : il le pose, le teste, et désactive l'ancien).
+
+Terminé quand http:// redirige en 301 vers https://, que le certificat est
+valide, que nginx cache sa version et donne X-Content-Type-Options: nosniff,
+que /whoami montre ton nom et https, et qu'un seul site sert ton nom : celui
+du dépôt.
+
+Indice : curl -sI http://<prénom>.formationdevops.xyz/,
+curl -sI https://<prénom>.formationdevops.xyz/
+
+
+P1-08 ★   Deux déploiements, zéro surprise
+──────────────────────────────────────────────────────────────────
+Terminé quand, une fois les modules écrits (P1-03 à P1-07), le dernier
+déploiement du commit du serveur a fini sans erreur et sans rien changer :
+« Rien à changer ».
+
+Indice : sudo serveur-durci-deployer, deux fois. Si chaque passage change
+encore quelque chose, sudo /opt/serveur-durci/deployer.sh --essai montre quoi.
+
+
+P1-09 ★   Le README, la licence et tes choix à ton nom
+──────────────────────────────────────────────────────────────────
+Terminé quand README.md, LICENSE et docs/decisions.md ne disent plus
+« À COMPLÉTER », que README.md donne l'adresse de ton serveur, et que son
+badge de CI pointe vers ton dépôt.
+
+Indice : README.md, c'est la page d'accueil de ton dépôt : celle qu'un
+recruteur ouvre en premier.
+
+
+P1-10 ★★★ Chaque push se déploie tout seul (le défi)
+──────────────────────────────────────────────────────────────────
+GitHub Actions entre sur ton serveur sous le compte deploy (celui du TP 4),
+avec une clé qui ne peut lancer qu'une chose : le déploiement.
+
+  1. Sur ton ordinateur, une clé rien que pour GitHub Actions :
+       ssh-keygen -t ed25519 -N "" -C github-actions@serveur-durci -f gha
+  2. Dans le dépôt : gha.pub devient fichiers/deploiement/github-actions.pub.
+     Écris fichiers/deploiement/sudoers et modules/90-deploiement-continu.sh.
+     Pousse, puis sudo serveur-durci-deployer.
+  3. Sur GitHub : Settings → Secrets and variables → Actions.
+       secret   CLE_DEPLOIEMENT   le contenu de gha (la partie PRIVÉE)
+       secret   HOTE_CONNU        ssh-keyscan -t ed25519 <prénom>.formationdevops.xyz
+       variable SERVEUR           <prénom>.formationdevops.xyz
+  4. Efface gha de ton ordinateur : sa place est dans GitHub, et nulle part ailleurs.
+  5. Pousse un changement sur main, et regarde l'étape Déploiement (onglet Actions).
+
+Terminé quand un push sur main a été déployé par la CI (compte deploy), sans
+erreur, et que la clé ne peut rien faire d'autre : restrict, command=, et un
+sudo limité à serveur-durci-deployer.
+
+Indice : sudo grep par=deploy /var/log/serveur-durci.log. Le TP 4, OPS-408.

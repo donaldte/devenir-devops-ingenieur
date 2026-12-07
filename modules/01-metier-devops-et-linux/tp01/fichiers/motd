@@ -1,0 +1,17 @@
+#!/bin/sh
+# Le message affiché à chaque connexion sur une machine du labo.
+# Le numéro du TP de la semaine : le dernier installé (/usr/local/lib/labo/tpNN.sh).
+dernier=$(ls /usr/local/lib/labo/ 2>/dev/null | sed -n 's/^\(tp[0-9][0-9]\)\.sh$/\1/p' | sort | tail -n 1)
+[ -n "$dernier" ] || dernier=tp01
+cat <<FIN
+
+  ┌──────────────────────────────────────────────────────────────┐
+  │  Mboa Market · serveur de pré-production (labo Runbookly)    │
+  │                                                              │
+  │  Tes tickets de la semaine :  cat /srv/mboamarket/TICKETS.md │
+  │  Ton score :                  sudo labo-verifier $dernier        │
+  │  Tous tes TP :                sudo labo-verifier             │
+  │  Les semaines d'avant :       ls /srv/mboamarket/tickets     │
+  └──────────────────────────────────────────────────────────────┘
+
+FIN

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="mboa-site" content="novembre">
+  <title>Mboa Market — la boutique</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="entete">
+    <img src="/images/logo.svg" alt="" width="44" height="44">
+    <div>
+      <strong>Mboa Market</strong>
+      <span>Douala · Montréal</span>
+    </div>
+  </header>
+
+  <main>
+    <h1>Les produits de la semaine</h1>
+    <a class="bandeau" href="/promo.html">Les promotions de novembre sont là : −20 % sur le café de l'Ouest →</a>
+    <p class="note">Serveur de pré-production du labo Runbookly. Mboa Market est une entreprise fictive : rien n'est à vendre.</p>
+
+    <ul class="produits">
+      <li data-produit="poivre-penja">
+        <h2>Poivre de Penja</h2>
+        <p>Sachet de 100 g</p>
+        <p class="prix">3 500 FCFA</p>
+        <p class="stock">Stock : …</p>
+      </li>
+      <li data-produit="cafe-ouest">
+        <h2>Café de l'Ouest</h2>
+        <p>Moulu, 250 g</p>
+        <p class="prix">2 800 FCFA</p>
+        <p class="stock">Stock : …</p>
+      </li>
+      <li data-produit="miel-oku">
+        <h2>Miel blanc d'Oku</h2>
+        <p>Pot de 500 g</p>
+        <p class="prix">6 000 FCFA</p>
+        <p class="stock">Stock : …</p>
+      </li>
+      <li data-produit="sirop-erable">
+        <h2>Sirop d'érable</h2>
+        <p>Québec, 540 ml</p>
+        <p class="prix">9 500 FCFA</p>
+        <p class="stock">Stock : …</p>
+      </li>
+      <li data-produit="pagne-wax">
+        <h2>Pagne wax</h2>
+        <p>6 yards</p>
+        <p class="prix">15 000 FCFA</p>
+        <p class="stock">Stock : …</p>
+      </li>
+    </ul>
+  </main>
+
+  <footer>
+    <span>Servi par Nginx depuis /srv/mboamarket/site</span>
+    <span id="api">Stock : en attente de l'API…</span>
+  </footer>
+  <script src="/stock.js"></script>
+</body>
+</html>

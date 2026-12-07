@@ -1,0 +1,8 @@
+# Mboa Market — configuration de la pré-production (labo, entreprise fictive).
+# Ce fichier contient des secrets : seuls root et l'application (mboa) doivent pouvoir le lire.
+APP_ENV=preprod
+APP_PORT=8000
+DATABASE_URL=postgresql://mboa:labo-preprod-Kx81@db.interne:5432/mboamarket
+PAYMENT_API_KEY=sk_test_labo_0000000000000000
+SESSION_SECRET=labo-change-me-7c1f
+UPLOADS_DIR=/srv/mboamarket/uploads

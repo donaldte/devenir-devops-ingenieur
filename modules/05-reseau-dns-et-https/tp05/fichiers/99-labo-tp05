@@ -1,0 +1,37 @@
+#!/bin/sh
+# Les tickets du TP 5 à chaque connexion (posé par tp/tp05/installer.sh).
+[ -x /usr/local/lib/labo-tp05/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp05/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp05/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp05/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 5%b · Mboa Market en ligne : https://%s.%s\n' "$cyan" "$gras" "$fin" "$(hostname -s)" "$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)"
+printf '  %b──────────────────────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-501|★  |La résolution de ton sous-domaine, de la racine à l'IP
+OPS-502|★  |La console d'administration n'est plus sur Internet
+OPS-503|★★ |nginx en reverse proxy devant la boutique
+OPS-504|★★ |La boutique sait qui la demande, et par quel nom
+OPS-505|★★ |HTTPS avec un vrai certificat
+OPS-506|★  |Le HTTP renvoie vers le HTTPS
+OPS-507|★  |Le port UDP des métriques n'est plus ouvert au monde
+OPS-508|★★★|Une requête suivie de bout en bout
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier : %bless /opt/mboa/TICKETS-TP5%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail  : %bsudo labo-verifier tp05%b\n' "$gras" "$fin"

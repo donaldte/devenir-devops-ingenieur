@@ -1,0 +1,32 @@
+2026-11-04 08:58:02 INFO  [app] Mboa Market démarre (version v1.26.1103, env=preprod)
+2026-11-04 08:58:02 INFO  [app] Configuration lue : /srv/mboamarket/config/.env
+2026-11-04 08:58:03 INFO  [db] Connexion à db.interne:5432 ouverte (pool=5)
+2026-11-04 09:01:17 INFO  [web] GET / 200 31ms
+2026-11-04 09:01:19 INFO  [web] GET /produits?categorie=pagne 200 44ms
+2026-11-04 09:02:40 INFO  [web] POST /panier 201 52ms client=4211
+2026-11-04 09:03:05 INFO  [web] POST /commandes 201 87ms commande=1041 client=4211
+2026-11-04 09:05:51 WARN  [db] Requête lente (1.8 s) : SELECT * FROM produits WHERE stock > 0
+2026-11-04 09:07:12 INFO  [web] GET /produits/302 200 29ms
+2026-11-04 09:09:33 INFO  [web] POST /commandes 201 91ms commande=1042 client=3870
+2026-11-04 09:09:58 ERROR [upload] PermissionError: [Errno 13] Permission denied: '/srv/mboamarket/uploads/commande-1042-photo.jpg'
+2026-11-04 09:09:58 ERROR [web] POST /commandes/1042/photo 500 14ms client=3870
+2026-11-04 09:10:04 INFO  [web] GET /commandes/1042 200 22ms client=3870
+2026-11-04 09:11:47 INFO  [web] GET /produits?categorie=epices 200 38ms
+2026-11-04 09:14:20 INFO  [web] POST /panier 201 47ms client=5102
+2026-11-04 09:15:02 INFO  [web] POST /commandes 201 84ms commande=1043 client=5102
+2026-11-04 09:15:30 ERROR [upload] PermissionError: [Errno 13] Permission denied: '/srv/mboamarket/uploads/commande-1043-photo.jpg'
+2026-11-04 09:15:30 ERROR [web] POST /commandes/1043/photo 500 11ms client=5102
+2026-11-04 09:18:44 INFO  [web] GET / 200 27ms
+2026-11-04 09:21:09 WARN  [auth] 5 échecs de connexion pour le compte client=2290 depuis 198.51.100.23
+2026-11-04 09:24:55 INFO  [web] GET /produits/118 200 33ms
+2026-11-04 09:26:13 INFO  [web] POST /commandes 201 88ms commande=1044 client=2967
+2026-11-04 09:26:41 ERROR [upload] PermissionError: [Errno 13] Permission denied: '/srv/mboamarket/uploads/commande-1044-photo.jpg'
+2026-11-04 09:26:41 ERROR [web] POST /commandes/1044/photo 500 13ms client=2967
+2026-11-04 09:30:00 INFO  [cron] Sauvegarde nocturne de la base : déjà faite à 02:00, rien à faire
+2026-11-04 09:33:18 INFO  [web] GET /produits?categorie=pagne 200 41ms
+2026-11-04 09:35:47 WARN  [disque] /srv utilisé à 71 %
+2026-11-04 09:38:02 INFO  [web] POST /panier 201 49ms client=6018
+2026-11-04 09:40:26 INFO  [web] POST /commandes 201 90ms commande=1045 client=6018
+2026-11-04 09:40:51 ERROR [upload] PermissionError: [Errno 13] Permission denied: '/srv/mboamarket/uploads/commande-1045-photo.jpg'
+2026-11-04 09:40:51 ERROR [web] POST /commandes/1045/photo 500 12ms client=6018
+2026-11-04 09:44:15 INFO  [web] GET / 200 29ms

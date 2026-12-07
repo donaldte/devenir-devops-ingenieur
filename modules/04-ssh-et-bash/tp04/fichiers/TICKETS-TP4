@@ -1,0 +1,104 @@
+TP 4 · Mboa Market : la passerelle de déploiement et les comptes
+==================================================================
+
+Mboa Market automatise ses déploiements. La CI, le robot qui teste et publie le
+code, entrera sur la passerelle de déploiement avec sa propre clé, sous un compte
+à elle : deploy.
+
+La passerelle est un serveur SSH à part, sur ta machine : 127.0.0.1, port 2222,
+service mboa-passerelle. Ton accès à la machine passe par l'autre serveur SSH
+(port 22) : ce TP n'y touche jamais, et toi non plus.
+
+Les fichiers
+  /etc/mboa/passerelle/sshd_config        la configuration de la passerelle
+  /etc/mboa/passerelle/sshd_config.d/     … et ses fichiers en plus
+  /opt/mboa/cles/ci.pub                   la clé publique de la CI
+  /var/lib/labo-tp04/ci_ed25519           sa clé privée (root seulement : sur une
+                                          vraie CI, elle serait dans un coffre)
+  /var/lib/labo-tp04/stagiaire_ed25519    la clé privée du compte stagiaire
+  /opt/mboa/equipe.txt                    l'équipe, un login par ligne
+  /usr/local/bin/mboa-comptes             le script qui crée les comptes (à réparer)
+  /usr/local/bin/mboa-deployer            ce que la CI a le droit de lancer
+
+Entrer sur la passerelle comme la CI, puis comme stagiaire
+  sudo ssh -i /var/lib/labo-tp04/ci_ed25519 -p 2222 deploy@127.0.0.1
+  sudo ssh -i /var/lib/labo-tp04/stagiaire_ed25519 -p 2222 stagiaire@127.0.0.1
+
+Vérifier ton travail, autant de fois que tu veux
+  sudo labo-verifier tp04
+
+
+OPS-401  ★    Le compte deploy, sans mot de passe
+--------------------------------------------------
+La CI a besoin d'un compte à elle, pas du tien.
+Terminé quand : le compte deploy existe, avec son dossier /home/deploy et le
+shell /bin/bash ; il n'a pas de mot de passe (verrouillé : sudo passwd -S deploy
+affiche L) ; il n'a pas sudo.
+Indice : useradd -m -s /bin/bash. useradd ne donne pas de mot de passe : n'en
+donne pas non plus.
+
+OPS-402  ★    La clé de la CI ouvre le compte deploy
+-----------------------------------------------------
+Terminé quand : la clé privée de la CI ouvre deploy sur la passerelle, sans mot
+de passe (essaie la commande plus haut).
+Indice : la clé publique va dans /home/deploy/.ssh/authorized_keys. Le dossier
+.ssh en 700, le fichier en 600, et tout appartient à deploy : sinon sshd refuse
+la clé, et seul le journal dit pourquoi (sudo journalctl -u mboa-passerelle).
+
+OPS-403  ★★   Durcir le SSH de la passerelle
+---------------------------------------------
+La passerelle a été réglée « pour que ça marche ».
+Terminé quand : sudo sshd -T -f /etc/mboa/passerelle/sshd_config montre
+    passwordauthentication no
+    kbdinteractiveauthentication no
+    permitrootlogin no
+    maxauthtries 3          (ou moins)
+    logingracetime 30       (ou moins)
+    x11forwarding no
+et la passerelle en marche ne propose plus que les clés.
+Indice : la méthode de la diapo 12, avec -f /etc/mboa/passerelle/sshd_config.
+Un réglage refuse de changer ? Regarde tout ce que lit la passerelle : pour
+chaque réglage, la première valeur lue gagne.
+
+OPS-404  ★★   Seul deploy entre sur la passerelle
+--------------------------------------------------
+Le compte stagiaire a une clé qui ouvre la passerelle. Il ne devrait pas.
+Terminé quand : deploy entre sur la passerelle ; stagiaire n'y entre plus, ni
+personne d'autre.
+Indice : AllowUsers. Ne touche ni au compte stagiaire ni à sa clé : c'est la
+passerelle qui doit le refuser.
+
+OPS-405  ★    mboa-comptes commence comme un vrai script
+---------------------------------------------------------
+Terminé quand : la première ligne de /usr/local/bin/mboa-comptes dit qu'il est
+lancé par bash, sa première commande est set -euo pipefail, et bash -n n'y
+trouve pas d'erreur.
+
+OPS-406  ★★   mboa-comptes se relance sans rien casser
+-------------------------------------------------------
+sudo mboa-comptes [liste] crée un compte (avec son dossier) pour chaque login de
+la liste, par défaut /opt/mboa/equipe.txt. Une ligne vide ou un commentaire (#)
+n'est pas un compte. Les espaces autour d'un login ne comptent pas. La liste vient
+parfois d'un ordinateur Windows (lignes finies par \r\n), et sa dernière ligne
+n'a pas toujours de retour à la ligne.
+Terminé quand : lancé deux fois de suite sur la même liste, le script finit les
+deux fois avec le code 0, et chaque login a son compte.
+Indice : id -u "$login" dit si un compte existe déjà. Essaie :
+sudo mboa-comptes; echo $?   puis encore une fois. cat -A montre les \r (^M).
+
+OPS-407  ★★   mboa-comptes s'arrête net si la liste manque
+-----------------------------------------------------------
+Terminé quand : sudo mboa-comptes /nulle/part.txt finit avec un code différent
+de 0 et dit pourquoi sur la sortie d'erreur.
+Indice : essaie-le après OPS-405 : set -e ne voit pas tout. Vérifie la liste
+toi-même, au début du script.
+
+OPS-408  ★★★  La clé de la CI ne fait qu'une chose
+--------------------------------------------------
+Si quelqu'un vole la clé de la CI, il ne doit pouvoir que lancer un
+déploiement : ni shell, ni autre commande, ni tunnel.
+Terminé quand : avec la clé de la CI, quelle que soit la commande demandée, c'est
+/usr/local/bin/mboa-deployer qui se lance, et les redirections de port sont
+refusées. OPS-402 marche toujours.
+Indice : des options en tête de la ligne de la clé, dans authorized_keys :
+man sshd, section AUTHORIZED_KEYS FILE FORMAT (restrict, command="…").

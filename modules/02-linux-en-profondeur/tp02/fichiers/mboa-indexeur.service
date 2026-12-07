@@ -1,0 +1,12 @@
+[Unit]
+Description=Indexeur des exports de Mboa Market
+After=network.target
+
+[Service]
+User=mboa
+Group=mboa
+ExecStart=/usr/local/bin/mboa-indexeur
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

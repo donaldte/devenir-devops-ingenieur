@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# labo-verifier-relais : posé dans /usr/local/sbin par les TP 4 et suivants. Ce dossier passe
+# avant /usr/local/bin : « labo-verifier tpNN » lance /usr/local/lib/labo-tpNN/verifier quand
+# ce TP est installé, et tout le reste va au labo-verifier d'avant, qui n'est pas modifié.
+moi=$(readlink -f "$0")
+suivant=""
+IFS=: read -ra dossiers <<< "${PATH:-}"
+for dossier in "${dossiers[@]}" /usr/local/bin /usr/bin /bin; do
+	candidat="$dossier/labo-verifier"
+	[ -x "$candidat" ] || continue
+	[ "$(readlink -f "$candidat")" = "$moi" ] && continue
+	grep -q 'labo-verifier-relais' "$candidat" 2> /dev/null && continue
+	suivant="$candidat"
+	break
+done
+
+case "${1:-}" in
+tp[0-9][0-9])
+	if [ -x "/usr/local/lib/labo-$1/verifier" ]; then
+		tp="$1"
+		shift
+		exec "/usr/local/lib/labo-$tp/verifier" "$@"
+	fi
+	;;
+"")
+	# Tout : les TP d'avant, puis chaque TP installé par un kit.
+	statut=0
+	if [ -n "$suivant" ]; then
+		"$suivant" || statut=1
+		echo
+	fi
+	for verificateur in /usr/local/lib/labo-tp[0-9][0-9]/verifier; do
+		[ -x "$verificateur" ] || continue
+		"$verificateur" || statut=1
+	done
+	exit "$statut"
+	;;
+esac
+if [ -n "$suivant" ]; then
+	exec "$suivant" "$@"
+fi
+echo "labo-verifier : « ${1:-} » n'est pas installé sur cette machine (sudo labo-verifier tp05, par exemple)" >&2
+exit 1

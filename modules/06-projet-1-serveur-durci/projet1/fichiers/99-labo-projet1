@@ -1,0 +1,40 @@
+#!/bin/sh
+# Les tickets du projet 1 à chaque connexion (posé par tp/projet1/installer.sh).
+[ -x /usr/local/lib/labo-projet1/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-projet1/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-projet1/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-projet1/dernier-score)
+fi
+printf '\n'
+printf '  %b%bProjet 1%b · Ton serveur durci et automatisé : https://%s.%s\n' "$cyan" "$gras" "$fin" "$(hostname -s)" "$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)"
+printf '  %b──────────────────────────────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+P1-01|★  |Ton dépôt sur GitHub, et sur ton serveur
+P1-02|★  |La CI est verte
+P1-03|★★ |Le pare-feu, sans t'enfermer dehors
+P1-04|★★ |fail2ban fait taire les robots
+P1-05|★  |Les mises à jour de sécurité s'installent seules
+P1-06|★★ |SSH par clé seulement, décrit dans le dépôt
+P1-07|★★ |Ton site du TP 5, rejoué par le dépôt
+P1-08|★  |Deux déploiements, zéro surprise
+P1-09|★  |Le README, la licence et tes choix à ton nom
+P1-10|★★★|Chaque push se déploie tout seul
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier : %bless /opt/mboa/TICKETS-PROJET1%b\n' "$gras" "$fin"
+printf '  Déployer ton dépôt    : %bsudo serveur-durci-deployer%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail  : %bsudo labo-verifier projet1%b\n' "$gras" "$fin"

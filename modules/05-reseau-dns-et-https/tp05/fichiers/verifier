@@ -1,0 +1,421 @@
+#!/usr/bin/env bash
+# labo-verifier tp05 : vérifie le TP 5 (Mboa Market en ligne : DNS, ports, reverse proxy et TLS).
+#   sudo labo-verifier tp05           le détail, ticket par ticket
+#   sudo labo-verifier tp05 --court   une ligne pour « tp.sh notes » : tp05 5/8 OPS-501=ok …
+#
+# Il ne change rien au travail de l'élève : il regarde qui écoute (ss), interroge le DNS
+# (dig +trace), la boutique à travers nginx (curl), le certificat (openssl) et la capture
+# (tcpdump -r).
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp05" >&2
+	exit 1
+fi
+
+DOMAINE=$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)
+VAR=/var/lib/labo-tp05
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 5 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+NOM=$(hostname -s)
+FQDN="$NOM.$DOMAINE"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Le dossier des réponses écrites : ~/tp05 du compte qui lance sudo, sinon de l'élève de la VM.
+reponses=""
+maisons=()
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+	maisons+=("$(getent passwd "$SUDO_USER" | cut -d: -f6)")
+fi
+maisons+=("/home/$NOM" /root)
+for maison in "${maisons[@]}"; do
+	if [ -n "$maison" ] && [ -d "$maison/tp05" ]; then
+		reponses="$maison/tp05"
+		break
+	fi
+done
+
+# Les adresses de la VM (sur OVH et Contabo, l'IP publique est sur la carte réseau).
+read -ra ADRESSES_VM <<< "$(hostname -I 2> /dev/null)"
+est_a_moi() {
+	local adresse
+	for adresse in "${ADRESSES_VM[@]}"; do
+		[ "$adresse" = "$1" ] && return 0
+	done
+	return 1
+}
+
+# Les adresses qui écoutent sur un port, une par ligne : ecoute tcp 9000, ecoute udp 8125.
+ecoute() {
+	local option=-Htln
+	[ "$1" = udp ] && option=-Huln
+	ss "$option" "sport = :$2" 2> /dev/null | awk '{print $4}' | sort -u
+}
+
+# Celles qui ne sont pas la VM elle-même, sur une ligne : publiques_sur tcp 80.
+publiques_sur() {
+	local liste
+	mapfile -t liste < <(ecoute "$1" "$2")
+	publiques "${liste[@]}"
+}
+
+# Garde les adresses qui ne sont pas la VM elle-même (127.0.0.1, ::1).
+publiques() {
+	local adresse hote
+	for adresse in "$@"; do
+		hote=${adresse%:*}
+		hote=${hote#[}
+		hote=${hote%]}
+		hote=${hote%%%*}
+		case "$hote" in
+		127.* | ::1 | ::ffff:127.* | localhost) ;;
+		*) printf '%s ' "$adresse" ;;
+		esac
+	done
+}
+
+# Une requête vers le site de l'élève, résolue sur la VM elle-même (sans dépendre du DNS).
+site() {
+	curl -sk --max-time 8 --resolve "$FQDN:80:127.0.0.1" --resolve "$FQDN:443:127.0.0.1" "$@"
+}
+
+ops501() {
+	local fichier trace ip contenu racine=() tld=() zone=()
+	fichier="$reponses/resolution.txt"
+	if [ -z "$reponses" ] || [ ! -s "$fichier" ]; then
+		pourquoi="écris ta résolution dans ~/tp05/resolution.txt (mkdir -p ~/tp05 d'abord)"
+		return 1
+	fi
+	trace=$(timeout 30 dig +trace +nodnssec +time=3 +tries=2 "$FQDN" A 2>&1)
+	mapfile -t racine < <(awk '$1 == "." && $4 == "NS" {print $5}' <<< "$trace")
+	mapfile -t tld < <(awk '$1 == "xyz." && $4 == "NS" {print $5}' <<< "$trace")
+	mapfile -t zone < <(awk -v z="$DOMAINE." '$1 == z && $4 == "NS" {print $5}' <<< "$trace")
+	ip=$(awk -v n="$FQDN." '$1 == n && $4 == "A" {print $5}' <<< "$trace" | head -n1)
+	if [ "${#racine[@]}" -eq 0 ] || [ "${#tld[@]}" -eq 0 ] || [ "${#zone[@]}" -eq 0 ]; then
+		pourquoi="dig +trace $FQDN n'aboutit pas depuis la VM : impossible de comparer (le DNS sortant est-il bloqué ?)"
+		return 1
+	fi
+	if [ -z "$ip" ]; then
+		pourquoi="$FQDN n'a pas d'enregistrement A : crée-le chez ton registraire (docs/nom-de-domaine.md)"
+		return 1
+	fi
+	if ! est_a_moi "$ip"; then
+		pourquoi="$FQDN pointe vers $ip, qui n'est pas l'adresse de ta VM : corrige l'enregistrement A chez ton registraire"
+		return 1
+	fi
+	contenu=$(tr '[:upper:]' '[:lower:]' < "$fichier")
+	if ! un_des "$contenu" "${racine[@]}"; then
+		pourquoi="ta résolution ne nomme aucun serveur racine (par exemple ${racine[0]})"
+		return 1
+	fi
+	if ! un_des "$contenu" "${tld[@]}"; then
+		pourquoi="ta résolution ne nomme aucun serveur de .xyz (par exemple ${tld[0]})"
+		return 1
+	fi
+	if ! un_des "$contenu" "${zone[@]}"; then
+		pourquoi="ta résolution ne nomme aucun serveur de $DOMAINE (par exemple ${zone[0]})"
+		return 1
+	fi
+	if [[ "$contenu" != *"$ip"* ]]; then
+		pourquoi="ta résolution ne donne pas l'IP obtenue à la fin ($ip)"
+		return 1
+	fi
+	if [ "$(grep -c . "$fichier")" -lt 4 ]; then
+		pourquoi="une phrase par étape, au moins quatre lignes : qui demande, qui répond, et ce qu'il répond"
+		return 1
+	fi
+}
+
+# un_des « texte » nom… : le texte contient-il l'un de ces noms (sans le point final) ?
+un_des() {
+	local texte="$1" nom
+	shift
+	for nom in "$@"; do
+		nom=${nom%.}
+		[[ "$texte" == *"${nom,,}"* ]] && return 0
+	done
+	return 1
+}
+
+ops502() {
+	local ouvertes
+	if [ -z "$(ecoute tcp 9000)" ]; then
+		pourquoi="plus rien n'écoute sur le port 9000 : mboa-admin doit rester en marche, en local (sudo systemctl status mboa-admin)"
+		return 1
+	fi
+	ouvertes=$(publiques_sur tcp 9000)
+	if [ -n "$ouvertes" ]; then
+		pourquoi="mboa-admin écoute sur ${ouvertes% } : tout Internet peut ouvrir la console. Règle MBOA_ADRESSE dans /etc/mboa/admin.conf, puis redémarre le service"
+		return 1
+	fi
+	if ! curl -s --max-time 5 http://localhost:9000/ | grep -q 'mboa-admin'; then
+		pourquoi="le port 9000 écoute en local, mais mboa-admin n'y répond pas"
+		return 1
+	fi
+}
+
+ops503() {
+	local ouvertes page
+	if [ -z "$(ecoute tcp 80)" ]; then
+		pourquoi="rien n'écoute sur le port 80 : installe nginx (sudo apt install nginx)"
+		return 1
+	fi
+	ouvertes=$(publiques_sur tcp 80)
+	if [ -z "$ouvertes" ]; then
+		pourquoi="le port 80 n'écoute que sur la VM elle-même : Internet ne voit pas ton site (listen 80;)"
+		return 1
+	fi
+	if [ -z "$(ecoute tcp 8080)" ]; then
+		pourquoi="mboa-boutique n'écoute plus sur le port 8080 : sudo systemctl status mboa-boutique"
+		return 1
+	fi
+	page=$(site -L "http://$FQDN/")
+	if ! grep -q 'mboa-boutique' <<< "$page"; then
+		if [ -z "$page" ]; then
+			pourquoi="http://$FQDN/ ne répond rien"
+		elif grep -qi '502 Bad Gateway' <<< "$page"; then
+			pourquoi="nginx répond 502 Bad Gateway : il n'arrive pas à joindre la boutique (proxy_pass http://127.0.0.1:8080 ? le service tourne-t-il ?)"
+		else
+			pourquoi="http://$FQDN/ répond, mais pas avec la boutique : un server_name $FQDN avec proxy_pass vers http://127.0.0.1:8080 ?"
+		fi
+		return 1
+	fi
+	ouvertes=$(publiques_sur tcp 8080)
+	if [ -n "$ouvertes" ]; then
+		pourquoi="nginx sert bien la boutique, mais elle écoute encore sur ${ouvertes% } : n'importe qui la joint sans passer par nginx. MBOA_ADRESSE=127.0.0.1 dans /etc/mboa/boutique.conf"
+		return 1
+	fi
+}
+
+ops504() {
+	local adresse champs host xff proto
+	adresse=$(site -L -o "$tmp/whoami" -w '%{url_effective}' "http://$FQDN/whoami")
+	if ! champs=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("service") == "mboa-boutique"
+print(d.get("host", "")); print(d.get("x_forwarded_for", "")); print(d.get("x_forwarded_proto", ""))
+' "$tmp/whoami" 2> /dev/null); then
+		pourquoi="http://$FQDN/whoami ne répond pas comme la boutique : OPS-503 d'abord"
+		return 1
+	fi
+	{
+		IFS= read -r host
+		IFS= read -r xff
+		IFS= read -r proto
+	} <<< "$champs"
+	if [ "${host%:*}" != "$FQDN" ]; then
+		pourquoi="la boutique reçoit « Host: $host » au lieu de $FQDN : nginx ne lui transmet pas le nom demandé (proxy_set_header Host \$host;)"
+		return 1
+	fi
+	if [ -z "$xff" ]; then
+		pourquoi="la boutique ne reçoit pas X-Forwarded-For : elle croit que tous ses clients sont 127.0.0.1 (proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;)"
+		return 1
+	fi
+	if [[ "$adresse" == https://* ]] && [ "$proto" != https ]; then
+		pourquoi="en HTTPS, la boutique reçoit X-Forwarded-Proto « ${proto:-rien} » : elle croit être en HTTP (proxy_set_header X-Forwarded-Proto \$scheme;)"
+		return 1
+	fi
+}
+
+ops505() {
+	local sortie code message emetteur
+	sortie=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "$FQDN" -verify_hostname "$FQDN" < /dev/null 2>&1)
+	if ! grep -q 'BEGIN CERTIFICATE' <<< "$sortie"; then
+		pourquoi="rien ne répond en HTTPS sur le port 443 : il faut un certificat et nginx en HTTPS (sudo certbot --nginx -d $FQDN)"
+		return 1
+	fi
+	code=$(sed -n 's/^ *Verify return code: \([0-9]*\).*/\1/p' <<< "$sortie" | tail -n1)
+	message=$(sed -n 's/^ *Verify return code: [0-9]* (\(.*\))/\1/p' <<< "$sortie" | tail -n1)
+	emetteur=$(sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' <<< "$sortie" | openssl x509 -noout -issuer 2> /dev/null)
+	[ "$code" = 0 ] && return 0
+	case "$emetteur" in
+	*STAGING* | *Fake*)
+		pourquoi="c'est un certificat de test de Let's Encrypt (staging) : relance certbot sans --staging"
+		return 1
+		;;
+	esac
+	case "$message" in
+	*self-signed* | *"self signed"*)
+		pourquoi="le certificat est auto-signé : aucun navigateur ne lui fait confiance. Il en faut un de Let's Encrypt (sudo certbot --nginx -d $FQDN)"
+		;;
+	*"unable to get local issuer"* | *"unable to verify the first certificate"*)
+		pourquoi="il manque le certificat intermédiaire : nginx doit servir fullchain.pem, pas cert.pem"
+		;;
+	*"hostname mismatch"*)
+		pourquoi="le certificat servi n'est pas pour $FQDN"
+		;;
+	*expired*)
+		pourquoi="le certificat a expiré"
+		;;
+	*)
+		pourquoi="le certificat n'est pas accepté : ${message:-réponse illisible} (openssl s_client -connect $FQDN:443 -servername $FQDN)"
+		;;
+	esac
+	return 1
+}
+
+ops506() {
+	local reponse code cible
+	reponse=$(site -o /dev/null -w '%{http_code} %{redirect_url}' "http://$FQDN/")
+	code=${reponse%% *}
+	cible=${reponse#* }
+	case "$code" in
+	301 | 308)
+		if [[ "$cible" != "https://$FQDN"* ]]; then
+			pourquoi="http://$FQDN/ redirige vers « $cible », pas vers https://$FQDN/"
+			return 1
+		fi
+		;;
+	302 | 303 | 307)
+		pourquoi="la redirection est temporaire ($code) : vers HTTPS, elle est permanente (301)"
+		return 1
+		;;
+	000)
+		pourquoi="rien ne répond sur le port 80"
+		return 1
+		;;
+	*)
+		pourquoi="http://$FQDN/ répond $code, en clair : il faut une redirection 301 vers https:// (certbot --nginx --redirect, ou return 301 https://\$host\$request_uri;)"
+		return 1
+		;;
+	esac
+}
+
+ops507() {
+	local ouvertes reponse
+	if [ -z "$(ecoute udp 8125)" ]; then
+		pourquoi="plus rien n'écoute sur le port UDP 8125 : mboa-metriques doit rester en marche, en local (sudo systemctl status mboa-metriques)"
+		return 1
+	fi
+	ouvertes=$(publiques_sur udp 8125)
+	if [ -n "$ouvertes" ]; then
+		pourquoi="mboa-metriques écoute en UDP sur ${ouvertes% } : n'importe qui peut lui envoyer de fausses métriques. Règle MBOA_ADRESSE dans /etc/mboa/metriques.conf"
+		return 1
+	fi
+	reponse=$(python3 -c '
+import socket
+for famille, hote in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+    try:
+        s = socket.socket(famille, socket.SOCK_DGRAM); s.settimeout(2)
+        s.sendto(b"ping", (hote, 8125)); print(s.recvfrom(64)[0].decode().strip()); break
+    except OSError:
+        pass
+' 2> /dev/null)
+	if [ "$reponse" != pong ]; then
+		pourquoi="le port UDP 8125 écoute en local, mais mboa-metriques n'y répond pas"
+		return 1
+	fi
+}
+
+ops508() {
+	local pcap texte source destination client serveur port vu=0
+	pcap="$reponses/capture.pcap"
+	texte="$reponses/bout-en-bout.txt"
+	if [ -z "$reponses" ] || [ ! -s "$pcap" ]; then
+		pourquoi="pas de ~/tp05/capture.pcap : sudo tcpdump -i any -nn -w ~/tp05/capture.pcap 'tcp port 443', puis une requête depuis ton ordinateur"
+		return 1
+	fi
+	if ! tcpdump -nn -r "$pcap" tcp > "$tmp/paquets" 2> "$tmp/erreur"; then
+		pourquoi="tcpdump ne sait pas lire ~/tp05/capture.pcap : $(head -n1 "$tmp/erreur")"
+		return 1
+	fi
+	# Les SYN venus d'un autre ordinateur vers le port 80 ou 443 de la VM.
+	while IFS=' ' read -r source destination; do
+		client=${source%.*}
+		serveur=${destination%.*}
+		port=${destination##*.}
+		case "$port" in 80 | 443) ;; *) continue ;; esac
+		case "$client" in 127.* | ::1) continue ;; esac
+		est_a_moi "$client" && continue
+		vu=1
+		break
+	done < <(sed -nE 's/.* IP6? ([^ ]+) > ([^ ]+): Flags \[S\],.*/\1 \2/p' "$tmp/paquets")
+	if [ "$vu" = 0 ]; then
+		pourquoi="la capture ne contient pas l'ouverture d'une connexion (SYN) venue de ton ordinateur vers le port 80 ou 443 : lance la requête depuis ton ordinateur pendant la capture"
+		return 1
+	fi
+	if ! grep -E " IP6? ${serveur//./\\.}\.$port > ${client//./\\.}\.[0-9]+: Flags \[S\.\]," "$tmp/paquets" > /dev/null; then
+		pourquoi="la capture montre le SYN de $client, mais pas la réponse SYN-ACK de la VM : la connexion s'est-elle ouverte ?"
+		return 1
+	fi
+	if [ "$port" = 443 ]; then
+		tcpdump -nn -A -r "$pcap" "tcp port 443 and host $client" 2> /dev/null > "$tmp/contenu"
+		if ! grep -qF "$FQDN" "$tmp/contenu"; then
+			pourquoi="on ne voit pas le nom $FQDN dans la capture : il passe en clair dans le ClientHello (le SNI). La requête visait-elle bien ce nom ?"
+			return 1
+		fi
+	else
+		tcpdump -nn -A -r "$pcap" "tcp port 80 and host $client" 2> /dev/null > "$tmp/contenu"
+		if ! grep -qiF "host: $FQDN" "$tmp/contenu"; then
+			pourquoi="on ne voit pas « Host: $FQDN » dans la capture : la requête visait-elle bien ce nom ?"
+			return 1
+		fi
+	fi
+	if [ ! -s "$texte" ]; then
+		pourquoi="la capture est bonne : raconte-la maintenant dans ~/tp05/bout-en-bout.txt"
+		return 1
+	fi
+	if ! grep -qF "$client" "$texte"; then
+		pourquoi="dans bout-en-bout.txt, donne l'adresse que ta VM a vue pour ton ordinateur ($client), et explique pourquoi ce n'est pas celle qu'il affiche"
+		return 1
+	fi
+	if [ "$(grep -c . "$texte")" -lt 6 ]; then
+		pourquoi="bout-en-bout.txt est trop court : une ou deux phrases par étape (DNS, TCP, TLS, HTTP, nginx, la boutique)"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"OPS-501|★  |La résolution de ton sous-domaine, de la racine à l'IP"
+	"OPS-502|★  |La console d'administration n'est plus sur Internet"
+	"OPS-503|★★ |nginx en reverse proxy devant la boutique"
+	"OPS-504|★★ |La boutique sait qui la demande, et par quel nom"
+	"OPS-505|★★ |HTTPS avec un vrai certificat"
+	"OPS-506|★  |Le HTTP renvoie vers le HTTPS"
+	"OPS-507|★  |Le port UDP des métriques n'est plus ouvert au monde"
+	"OPS-508|★★★|Une requête suivie de bout en bout"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp05 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 5 · Mboa Market en ligne : %s%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$FQDN" "$fin" "$gris" "$NOM" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /opt/mboa/TICKETS-TP5%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

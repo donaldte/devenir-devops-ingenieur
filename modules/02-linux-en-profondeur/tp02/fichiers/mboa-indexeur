@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""L'indexeur des exports de Mboa Market (labo Runbookly, ticket OPS-206).
+
+Au démarrage, il parcourt /srv/mboamarket/exports et garde ouverts les gros
+fichiers, qu'il lit « en continu ». Tant qu'il tourne, un gros fichier
+supprimé avec rm garde sa place sur le disque.
+"""
+import os
+import time
+
+RACINE = "/srv/mboamarket/exports"
+GROS = 10 * 1024 * 1024
+
+ouverts = []
+nombre = 0
+for dossier, _sous_dossiers, fichiers in os.walk(RACINE):
+    for nom in fichiers:
+        chemin = os.path.join(dossier, nom)
+        nombre += 1
+        try:
+            if os.path.getsize(chemin) >= GROS:
+                ouverts.append(open(chemin, "rb"))
+        except OSError:
+            pass
+print(f"mboa-indexeur : {nombre} exports indexés, {len(ouverts)} gros fichier(s) suivi(s) en continu", flush=True)
+while True:
+    time.sleep(3600)

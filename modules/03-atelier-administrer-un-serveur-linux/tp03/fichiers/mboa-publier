@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# mboa-publier : publie la dernière version livrée de la boutique Mboa Market,
+# son site et l'API du stock. L'outil de l'équipe, écrit par Koffi.
+#
+#   sudo mboa-publier                  publie la version de novembre
+#   sudo mboa-publier --essai          la publie dans un dossier temporaire, pour voir les droits obtenus
+#   sudo mboa-publier --essai DOSSIER  la publie dans DOSSIER (vide), et l'y laisse
+#
+# Labo Runbookly : Mboa Market est une entreprise fictive.
+
+set -euo pipefail
+# Les fichiers de la livraison restent privés pendant la copie.
+umask 077
+
+VERSION=novembre
+LIVRAISON=/srv/mboamarket/livraisons/$VERSION
+SITE=/srv/mboamarket/site
+STOCK=/srv/mboamarket/stock
+JOURNAL=/var/log/mboamarket/publications.log
+
+publier_site() { # publier_site <dossier> : copie le site de la livraison dans le dossier
+	cp -r --no-preserve=mode,ownership "$LIVRAISON/site/." "$1/"
+}
+
+if [ "${1:-}" = --essai ]; then
+	dossier="${2:-}"
+	garder=1
+	if [ -z "$dossier" ]; then
+		dossier=$(mktemp -d)
+		garder=0
+	fi
+	publier_site "$dossier"
+	echo "Essai : la version $VERSION publiée dans $dossier, avec ces droits :"
+	find "$dossier" -mindepth 1 -printf '  %M  %P\n' | sort -k 2
+	[ "$garder" = 1 ] || rm -rf "$dossier"
+	exit 0
+fi
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "mboa-publier : lance-le avec sudo." >&2
+	exit 1
+fi
+if [ ! -f "$SITE/index.html" ]; then
+	echo "mboa-publier : la boutique n'est pas encore en ligne ($SITE/index.html manque). Fais d'abord les tickets OPS-301 à OPS-305." >&2
+	exit 1
+fi
+if ! systemctl cat mboa-stock.service >/dev/null 2>&1; then
+	echo "mboa-publier : le service mboa-stock n'existe pas encore. Fais d'abord les tickets OPS-306 à OPS-308." >&2
+	exit 1
+fi
+if ! grep -qs 'proxy_pass' /etc/nginx/sites-enabled/mboamarket; then
+	echo "mboa-publier : Nginx ne passe pas encore /api/ à l'API du stock. Fais d'abord le ticket OPS-309." >&2
+	exit 1
+fi
+
+echo "Publication de la version $VERSION de Mboa Market…"
+publier_site "$SITE"
+echo "  ✓ site : $(find "$LIVRAISON/site" -type f | wc -l) fichiers copiés dans $SITE"
+cp --no-preserve=mode,ownership "$LIVRAISON/stock.py" "$STOCK/stock.py"
+echo "  ✓ API du stock : nouvelle version copiée dans $STOCK"
+printf '%s  version %s publiée par %s\n' "$(date '+%F %T')" "$VERSION" "${SUDO_USER:-root}" >>"$JOURNAL"
+systemctl restart mboa-stock.service
+echo "  ✓ mboa-stock redémarré"
+echo "Version $VERSION publiée."

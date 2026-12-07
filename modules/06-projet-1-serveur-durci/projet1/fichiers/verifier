@@ -1,0 +1,547 @@
+#!/usr/bin/env bash
+# labo-verifier projet1 : vérifie le projet 1 (le serveur durci et automatisé, en code sur GitHub).
+#   sudo labo-verifier projet1           le détail, ticket par ticket
+#   sudo labo-verifier projet1 --court   une ligne pour « tp.sh notes » : projet1 4/10 P1-01=ok …
+#
+# Il ne change rien : il lit le dépôt du serveur (/opt/serveur-durci) et son journal, demande à
+# GitHub la branche main et la CI du commit, et regarde l'état du serveur (ufw, fail2ban, apt,
+# sshd, nginx, sudo). Il ne lance jamais le code de l'élève.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GIT_TERMINAL_PROMPT=0
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier projet1" >&2
+	exit 1
+fi
+
+VAR=/var/lib/labo-projet1
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le projet 1 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+DOMAINE=$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)
+NOM=$(hostname -s)
+FQDN="$NOM.$DOMAINE"
+DEPOT=/opt/serveur-durci
+JOURNAL=/var/log/serveur-durci.log
+ETAT=/var/lib/serveur-durci
+MODELE=$(head -n1 "$VAR/modele" 2> /dev/null || true)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+g() { git -C "$DEPOT" "$@" 2> /dev/null; }
+# a_faire FICHIER… : vrai si l'un manque ou dit encore « À FAIRE ».
+a_faire() {
+	local f
+	for f in "$@"; do
+		[ -f "$DEPOT/$f" ] || return 0
+		grep -q 'À FAIRE' "$DEPOT/$f" && return 0
+	done
+	return 1
+}
+# Une requête vers le site de l'élève, résolue sur la VM elle-même (sans dépendre du DNS).
+site() {
+	curl -sk --max-time 8 --resolve "$FQDN:80:127.0.0.1" --resolve "$FQDN:443:127.0.0.1" "$@"
+}
+
+# Le dépôt du serveur : son adresse sur GitHub (telle qu'écrite, sans réécriture), et son commit.
+ORIGINE=$(g config --get remote.origin.url)
+PROPRIO=""
+NOM_DEPOT=""
+if [[ "$ORIGINE" =~ ^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/?$ ]]; then
+	PROPRIO=${BASH_REMATCH[1]}
+	NOM_DEPOT=${BASH_REMATCH[2]%.git}
+fi
+HEAD_SERVEUR=$(g rev-parse HEAD)
+DISTANT=""
+
+p101() {
+	if [ ! -d "$DEPOT/.git" ]; then
+		pourquoi="pas de dépôt dans $DEPOT : sudo git clone https://github.com/<ton compte>/serveur-durci.git $DEPOT"
+		return 1
+	fi
+	if [ -z "$PROPRIO" ]; then
+		pourquoi="l'adresse du dépôt doit être https://github.com/<ton compte>/<ton dépôt> (elle est : ${ORIGINE:-vide}). Voir : sudo git -C $DEPOT remote -v"
+		return 1
+	fi
+	if [ -n "$MODELE" ] && [ "${PROPRIO,,}/${NOM_DEPOT,,}" = "${MODELE,,}" ]; then
+		pourquoi="c'est le modèle du formateur : crée TON dépôt à partir de lui (Use this template), puis clone le tien"
+		return 1
+	fi
+	if [ ! -f "$DEPOT/deployer.sh" ] || [ ! -f "$DEPOT/lib/commun.sh" ]; then
+		pourquoi="ce dépôt n'est pas fait à partir du modèle du projet 1 (pas de deployer.sh ni de lib/commun.sh)"
+		return 1
+	fi
+	if [ ! -f "$DEPOT/config.env" ]; then
+		pourquoi="pas de config.env : cd $DEPOT && sudo cp config.env.exemple config.env && sudo nano config.env"
+		return 1
+	fi
+	if g ls-files --error-unmatch config.env > /dev/null; then
+		pourquoi="config.env est dans Git : il ne doit pas aller sur GitHub (git rm --cached config.env, puis pousse)"
+		return 1
+	fi
+	if ! g check-ignore -q config.env; then
+		pourquoi="config.env n'est pas ignoré par Git : il doit être dans .gitignore"
+		return 1
+	fi
+	DISTANT=$(timeout 25 git -C "$DEPOT" ls-remote origin refs/heads/main 2> "$tmp/ls-remote" | cut -f1)
+	if [ -z "$DISTANT" ]; then
+		pourquoi="GitHub ne donne pas la branche main de $PROPRIO/$NOM_DEPOT : le dépôt doit être public, avec une branche main ($(head -c 100 "$tmp/ls-remote" | tr '\n' ' '))"
+		return 1
+	fi
+	if [ "$HEAD_SERVEUR" != "$DISTANT" ]; then
+		pourquoi="le serveur n'a pas la dernière version de main (serveur : ${HEAD_SERVEUR:0:7}, GitHub : ${DISTANT:0:7}) : sudo serveur-durci-deployer"
+		return 1
+	fi
+}
+
+# ci_de COMMIT : la CI (.github/workflows/ci.yml) de ce commit, d'après l'API de GitHub.
+ci_de() {
+	local code
+	code=$(curl -sS --max-time 15 -o "$tmp/runs.json" -w '%{http_code}' \
+		-H 'Accept: application/vnd.github+json' -H 'User-Agent: labo-verifier' \
+		"https://api.github.com/repos/$PROPRIO/$NOM_DEPOT/actions/runs?head_sha=$1&per_page=30" 2> "$tmp/curl") || {
+		echo "erreur GitHub ne répond pas ($(head -n1 "$tmp/curl")) : réessaie dans quelques minutes"
+		return
+	}
+	case "$code" in
+	200) ;;
+	403 | 429)
+		echo "erreur GitHub limite les questions sans compte (60 par heure et par adresse) : réessaie dans quelques minutes"
+		return
+		;;
+	404)
+		echo "erreur GitHub ne trouve pas le dépôt $PROPRIO/$NOM_DEPOT (404) : il doit être public"
+		return
+		;;
+	*)
+		echo "erreur GitHub répond $code : réessaie dans quelques minutes"
+		return
+		;;
+	esac
+	python3 - "$tmp/runs.json" "$1" << 'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+runs = [r for r in d.get("workflow_runs", [])
+        if r.get("head_sha") == sys.argv[2] and r.get("path", "").endswith("workflows/ci.yml")]
+if not runs:
+    print("aucune")
+elif runs[0].get("status") != "completed":
+    print("en_cours", runs[0].get("html_url", ""))
+elif runs[0].get("conclusion") == "success":
+    print("succes", runs[0].get("html_url", ""))
+else:
+    print("echec", runs[0].get("conclusion", ""), runs[0].get("html_url", ""))
+PY
+}
+
+p102() {
+	local etat cache
+	if [ -z "$PROPRIO" ] || [ -z "$HEAD_SERVEUR" ]; then
+		pourquoi="P1-01 d'abord : ton dépôt GitHub, cloné dans $DEPOT"
+		return 1
+	fi
+	cache="$VAR/ci-ok-$HEAD_SERVEUR"
+	[ -f "$cache" ] && return 0
+	etat=$(ci_de "$HEAD_SERVEUR")
+	case "$etat" in
+	succes*)
+		echo "$etat" > "$cache"
+		return 0
+		;;
+	en_cours*) pourquoi="la CI tourne encore sur le commit ${HEAD_SERVEUR:0:7} : attends la fin (onglet Actions de ton dépôt)" ;;
+	echec*) pourquoi="la CI est rouge sur le commit ${HEAD_SERVEUR:0:7} : ${etat##* } (ouvre l'étape en rouge)" ;;
+	aucune) pourquoi="pas de CI pour le commit ${HEAD_SERVEUR:0:7} : les Actions sont-elles activées (onglet Actions) ? .github/workflows/ci.yml est-il là ?" ;;
+	*) pourquoi="impossible de lire la CI : ${etat#erreur }" ;;
+	esac
+	return 1
+}
+
+p103() {
+	local regles regle manquants=() en_trop=() voulu
+	if a_faire modules/20-pare-feu.sh; then
+		pourquoi="modules/20-pare-feu.sh dit encore « À FAIRE » : écris-le, pousse, puis sudo serveur-durci-deployer"
+		return 1
+	fi
+	if ! command -v ufw > /dev/null; then
+		pourquoi="ufw n'est pas installé : ton module doit l'installer (paquets ufw)"
+		return 1
+	fi
+	if ! ufw status | grep -q '^Status: active'; then
+		pourquoi="le pare-feu n'est pas actif : sudo $DEPOT/deployer.sh dans ta session SSH, puis confirme depuis une deuxième session"
+		return 1
+	fi
+	if ! ufw status verbose | grep -Eq '^Default: (deny|reject) \(incoming\)'; then
+		pourquoi="par défaut, ce qui entre doit être refusé (ufw default deny incoming)"
+		return 1
+	fi
+	mapfile -t regles < <(ufw show added | sed -n 's/^ufw //p')
+	for voulu in "allow 22/tcp" "allow 80/tcp" "allow 443/tcp"; do
+		printf '%s\n' "${regles[@]}" | grep -qxF "$voulu" && continue
+		[ "$voulu" = "allow 22/tcp" ] && printf '%s\n' "${regles[@]}" | grep -qxF "limit 22/tcp" && continue
+		manquants+=("${voulu#allow }")
+	done
+	for regle in "${regles[@]}"; do
+		case "$regle" in
+		"allow 22/tcp" | "limit 22/tcp" | "allow 80/tcp" | "allow 443/tcp") ;;
+		*) en_trop+=("ufw $regle") ;;
+		esac
+	done
+	if [ "${#manquants[@]}" -gt 0 ]; then
+		pourquoi="il manque l'ouverture de ${manquants[*]} (la boutique et Let's Encrypt ont besoin de 80 et 443, toi du 22)"
+		return 1
+	fi
+	if [ "${#en_trop[@]}" -gt 0 ]; then
+		pourquoi="règle en trop : ${en_trop[*]}. Seuls 22, 80 et 443 : ton module doit retirer les autres"
+		return 1
+	fi
+	if systemctl is-active --quiet serveur-durci-filet.timer; then
+		pourquoi="le filet attend ta confirmation : ouvre un deuxième terminal (ssh labo), puis sudo $DEPOT/deployer.sh --confirmer"
+		return 1
+	fi
+	if [ ! -f "$ETAT/pare-feu-confirme" ]; then
+		pourquoi="le pare-feu n'a pas été activé par le dépôt, avec le filet et ta confirmation (activer_pare_feu, puis sudo $DEPOT/deployer.sh --confirmer)"
+		return 1
+	fi
+}
+
+p104() {
+	local bantime findtime maxretry
+	if a_faire modules/30-fail2ban.sh fichiers/fail2ban/serveur-durci.local; then
+		pourquoi="modules/30-fail2ban.sh ou fichiers/fail2ban/serveur-durci.local dit encore « À FAIRE »"
+		return 1
+	fi
+	if ! command -v fail2ban-client > /dev/null; then
+		pourquoi="fail2ban n'est pas installé : ton module doit l'installer (paquets fail2ban)"
+		return 1
+	fi
+	if ! systemctl is-active --quiet fail2ban; then
+		pourquoi="fail2ban ne tourne pas : sudo systemctl status fail2ban"
+		return 1
+	fi
+	if [ ! -f /etc/fail2ban/jail.d/serveur-durci.local ]; then
+		pourquoi="le fichier du dépôt n'est pas posé dans /etc/fail2ban/jail.d/serveur-durci.local : sudo serveur-durci-deployer"
+		return 1
+	fi
+	if ! fail2ban-client status sshd > /dev/null 2>&1; then
+		pourquoi="la prison sshd n'est pas active : [sshd] avec enabled = true"
+		return 1
+	fi
+	bantime=$(fail2ban-client get sshd bantime 2> /dev/null)
+	findtime=$(fail2ban-client get sshd findtime 2> /dev/null)
+	maxretry=$(fail2ban-client get sshd maxretry 2> /dev/null)
+	if ! [ "${bantime:-0}" -ge 3600 ] 2> /dev/null; then
+		pourquoi="un bannissement doit durer au moins 1 heure (bantime = 1h) : ici ${bantime:-?} secondes"
+		return 1
+	fi
+	if ! [ "${findtime:-0}" -ge 600 ] 2> /dev/null; then
+		pourquoi="fail2ban doit compter les échecs sur au moins 10 minutes (findtime = 10m) : ici ${findtime:-?} secondes"
+		return 1
+	fi
+	if ! [ "${maxretry:-99}" -le 5 ] 2> /dev/null; then
+		pourquoi="5 échecs au plus avant le bannissement (maxretry = 5) : ici ${maxretry:-?}"
+		return 1
+	fi
+}
+
+p105() {
+	local L="" U="" R=""
+	if a_faire modules/40-mises-a-jour.sh fichiers/apt/52serveur-durci; then
+		pourquoi="modules/40-mises-a-jour.sh ou fichiers/apt/52serveur-durci dit encore « À FAIRE »"
+		return 1
+	fi
+	if ! dpkg -s unattended-upgrades 2> /dev/null | grep -q '^Status: install ok installed'; then
+		pourquoi="unattended-upgrades n'est pas installé : ton module doit l'installer (paquets unattended-upgrades)"
+		return 1
+	fi
+	if [ ! -f /etc/apt/apt.conf.d/52serveur-durci ]; then
+		pourquoi="le fichier du dépôt n'est pas posé dans /etc/apt/apt.conf.d/52serveur-durci : sudo serveur-durci-deployer"
+		return 1
+	fi
+	eval "$(apt-config shell L APT::Periodic::Update-Package-Lists U APT::Periodic::Unattended-Upgrade R Unattended-Upgrade::Automatic-Reboot 2> /dev/null)"
+	if [ -z "$L" ] || [ "$L" = 0 ]; then
+		pourquoi="la liste des paquets ne se met pas à jour seule : APT::Periodic::Update-Package-Lists \"1\";"
+		return 1
+	fi
+	if [ -z "$U" ] || [ "$U" = 0 ]; then
+		pourquoi="les mises à jour ne s'installent pas seules : APT::Periodic::Unattended-Upgrade \"1\";"
+		return 1
+	fi
+	if [ -z "$R" ]; then
+		pourquoi="écris ta décision pour le redémarrage automatique : Unattended-Upgrade::Automatic-Reboot \"false\"; (ou \"true\"), et pourquoi dans docs/decisions.md"
+		return 1
+	fi
+	if ! systemctl is-enabled --quiet apt-daily-upgrade.timer 2> /dev/null; then
+		pourquoi="le minuteur qui lance les mises à jour n'est pas actif : apt-daily-upgrade.timer"
+		return 1
+	fi
+}
+
+p106() {
+	local reglages grace racine
+	if a_faire modules/10-ssh.sh fichiers/ssh/10-serveur-durci.conf; then
+		pourquoi="modules/10-ssh.sh ou fichiers/ssh/10-serveur-durci.conf dit encore « À FAIRE »"
+		return 1
+	fi
+	if [ ! -f /etc/ssh/sshd_config.d/10-serveur-durci.conf ]; then
+		pourquoi="le fichier du dépôt n'est pas posé dans /etc/ssh/sshd_config.d/10-serveur-durci.conf : sudo serveur-durci-deployer"
+		return 1
+	fi
+	if ! cmp -s "$DEPOT/fichiers/ssh/10-serveur-durci.conf" /etc/ssh/sshd_config.d/10-serveur-durci.conf; then
+		pourquoi="/etc/ssh/sshd_config.d/10-serveur-durci.conf n'est pas celui du dépôt : sudo serveur-durci-deployer"
+		return 1
+	fi
+	install -d -m 755 /run/sshd 2> /dev/null
+	if ! reglages=$(sshd -T 2> "$tmp/sshd"); then
+		pourquoi="sshd -T échoue : la configuration de sshd est cassée ($(head -n1 "$tmp/sshd"))"
+		return 1
+	fi
+	if ! grep -qx 'passwordauthentication no' <<< "$reglages"; then
+		pourquoi="sshd accepte encore les mots de passe : PasswordAuthentication no (et le fichier doit passer avant 50-cloud-init.conf)"
+		return 1
+	fi
+	if ! grep -qx 'kbdinteractiveauthentication no' <<< "$reglages"; then
+		pourquoi="sshd accepte encore le clavier interactif : KbdInteractiveAuthentication no"
+		return 1
+	fi
+	racine=$(sed -n 's/^permitrootlogin //p' <<< "$reglages")
+	case "$racine" in
+	no | without-password | prohibit-password | forced-commands-only) ;;
+	*)
+		pourquoi="root peut entrer par mot de passe (PermitRootLogin $racine) : prohibit-password"
+		return 1
+		;;
+	esac
+	grace=$(sed -n 's/^logingracetime //p' <<< "$reglages")
+	if ! [ "${grace:-0}" -ge 1 ] 2> /dev/null || [ "$grace" -gt 30 ]; then
+		pourquoi="un robot a ${grace:-?} secondes pour s'authentifier : 30 au plus (LoginGraceTime 30)"
+		return 1
+	fi
+	if ! grep -qx 'x11forwarding no' <<< "$reglages"; then
+		pourquoi="la redirection X11 est encore permise : X11Forwarding no"
+		return 1
+	fi
+}
+
+p107() {
+	local autre autres=() reponse code cible verification entetes champs host proto
+	if a_faire fichiers/nginx/site.conf; then
+		pourquoi="fichiers/nginx/site.conf dit encore « À FAIRE » : mets-y ton site du TP 5, avec @FQDN@ à la place de $FQDN"
+		return 1
+	fi
+	if [ ! -L /etc/nginx/sites-enabled/serveur-durci ]; then
+		pourquoi="le site du dépôt n'est pas activé (/etc/nginx/sites-enabled/serveur-durci) : sudo serveur-durci-deployer"
+		return 1
+	fi
+	for autre in /etc/nginx/sites-enabled/*; do
+		[ "$autre" = /etc/nginx/sites-enabled/serveur-durci ] && continue
+		[ -e "$autre" ] || continue
+		grep -Eq "^[[:space:]]*server_name[^;]*[[:space:]]$FQDN([[:space:];]|\$)" "$autre" && autres+=("$(basename "$autre")")
+	done
+	if [ "${#autres[@]}" -gt 0 ]; then
+		pourquoi="un autre site sert aussi $FQDN (${autres[*]}) : un seul site par nom, celui du dépôt"
+		return 1
+	fi
+	reponse=$(site -o /dev/null -w '%{http_code} %{redirect_url}' "http://$FQDN/")
+	code=${reponse%% *}
+	cible=${reponse#* }
+	if [ "$code" != 301 ] && [ "$code" != 308 ]; then
+		pourquoi="http://$FQDN/ répond $code : il faut une redirection permanente (301) vers https://"
+		return 1
+	fi
+	if [[ "$cible" != "https://$FQDN"* ]]; then
+		pourquoi="http://$FQDN/ redirige vers « $cible », pas vers https://$FQDN/"
+		return 1
+	fi
+	verification=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "$FQDN" -verify_hostname "$FQDN" < /dev/null 2>&1 |
+		sed -n 's/^ *Verify return code: \(.*\)/\1/p' | tail -n1)
+	if [ "${verification%% *}" != 0 ]; then
+		pourquoi="le certificat de https://$FQDN n'est pas accepté : ${verification:-rien ne répond en HTTPS} (le chemin du certificat : /etc/letsencrypt/live/$FQDN/fullchain.pem)"
+		return 1
+	fi
+	entetes=$(site -o /dev/null -D - "https://$FQDN/" | tr -d '\r')
+	if ! grep -qix 'x-content-type-options: nosniff' <<< "$entetes"; then
+		pourquoi="HTTPS ne donne pas l'en-tête de sécurité « X-Content-Type-Options: nosniff » (add_header … always;)"
+		return 1
+	fi
+	if grep -qiE '^server: nginx/' <<< "$entetes"; then
+		pourquoi="nginx donne sa version à tout le monde ($(grep -i '^server:' <<< "$entetes")) : server_tokens off;"
+		return 1
+	fi
+	if ! champs=$(site -o - "https://$FQDN/whoami" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(d.get("host", "")); print(d.get("x_forwarded_proto", ""))' 2> /dev/null); then
+		pourquoi="https://$FQDN/whoami ne répond pas comme la boutique : la boutique tourne-t-elle (sudo systemctl status mboa-boutique) ? proxy_pass http://127.0.0.1:8080 ?"
+		return 1
+	fi
+	host=$(sed -n 1p <<< "$champs")
+	proto=$(sed -n 2p <<< "$champs")
+	if [ "${host%:*}" != "$FQDN" ] || [ "$proto" != https ]; then
+		pourquoi="la boutique reçoit Host « $host » et X-Forwarded-Proto « ${proto:-rien} » : les proxy_set_header du TP 5 manquent"
+		return 1
+	fi
+}
+
+p108() {
+	local derniere code changements commit
+	if a_faire modules/10-ssh.sh modules/20-pare-feu.sh modules/30-fail2ban.sh modules/40-mises-a-jour.sh fichiers/nginx/site.conf; then
+		pourquoi="écris d'abord les modules (P1-03 à P1-07) : un dépôt qui ne décrit rien se redéploie sans rien changer, ça ne prouve rien"
+		return 1
+	fi
+	if [ ! -f "$JOURNAL" ]; then
+		pourquoi="pas encore de déploiement : sudo $DEPOT/deployer.sh"
+		return 1
+	fi
+	derniere=$(grep ' fin mode=normal ' "$JOURNAL" | tail -n1)
+	code=$(sed -n 's/.* code=\([0-9]*\).*/\1/p' <<< "$derniere")
+	changements=$(sed -n 's/.* changements=\([0-9]*\).*/\1/p' <<< "$derniere")
+	commit=$(sed -n 's/.* commit=\([0-9a-f]*\).*/\1/p' <<< "$derniere")
+	if [ -z "$derniere" ]; then
+		pourquoi="pas encore de déploiement : sudo $DEPOT/deployer.sh"
+		return 1
+	fi
+	if [ "$code" != 0 ]; then
+		pourquoi="le dernier déploiement s'est arrêté (code $code) : sudo tail -n 30 $JOURNAL, puis relance"
+		return 1
+	fi
+	if [ "$commit" != "$HEAD_SERVEUR" ]; then
+		pourquoi="le dernier déploiement n'est pas celui du commit du serveur (${HEAD_SERVEUR:0:7}) : sudo serveur-durci-deployer"
+		return 1
+	fi
+	if [ "$changements" != 0 ]; then
+		pourquoi="le dernier déploiement a encore changé $changements chose(s) : relance-le. S'il change encore, un module n'est pas idempotent (sudo $DEPOT/deployer.sh --essai le montre)"
+		return 1
+	fi
+}
+
+p109() {
+	if [ ! -f "$DEPOT/README.md" ] || [ ! -f "$DEPOT/LICENSE" ]; then
+		pourquoi="il faut README.md et LICENSE dans le dépôt"
+		return 1
+	fi
+	if grep -q 'À COMPLÉTER' "$DEPOT/README.md"; then
+		pourquoi="README.md dit encore « À COMPLÉTER » ($(grep -c 'À COMPLÉTER' "$DEPOT/README.md") fois)"
+		return 1
+	fi
+	if grep -q 'À COMPLÉTER' "$DEPOT/LICENSE"; then
+		pourquoi="LICENSE dit encore « À COMPLÉTER » : ton nom"
+		return 1
+	fi
+	if [ -f "$DEPOT/docs/decisions.md" ] && grep -q 'À COMPLÉTER' "$DEPOT/docs/decisions.md"; then
+		pourquoi="docs/decisions.md dit encore « À COMPLÉTER » : tes choix pour fail2ban et pour le redémarrage, et pourquoi"
+		return 1
+	fi
+	if ! grep -qF "$FQDN" "$DEPOT/README.md"; then
+		pourquoi="README.md ne donne pas l'adresse de ton serveur : https://$FQDN"
+		return 1
+	fi
+	if [ -n "$PROPRIO" ] && ! grep -qiF "github.com/$PROPRIO/$NOM_DEPOT/actions" "$DEPOT/README.md"; then
+		pourquoi="le badge de la CI, dans README.md, doit pointer vers ton dépôt : https://github.com/$PROPRIO/$NOM_DEPOT/actions/workflows/ci.yml/badge.svg"
+		return 1
+	fi
+}
+
+p110() {
+	local cle blob ligne droits debut fin code commit
+	cle="$DEPOT/fichiers/deploiement/github-actions.pub"
+	if [ ! -s "$cle" ]; then
+		pourquoi="pas de clé publique dans fichiers/deploiement/github-actions.pub : le défi commence par une clé pour GitHub Actions"
+		return 1
+	fi
+	blob=$(awk 'NR == 1 {print $2}' "$cle")
+	ligne=$(grep -F "$blob" /home/deploy/.ssh/authorized_keys 2> /dev/null | head -n1)
+	if [ -z "$blob" ] || [ -z "$ligne" ]; then
+		pourquoi="la clé de GitHub Actions n'est pas dans /home/deploy/.ssh/authorized_keys : écris modules/90-deploiement-continu.sh, puis sudo serveur-durci-deployer"
+		return 1
+	fi
+	if [[ "$ligne" != *restrict* ]] || [[ "$ligne" != *'command="'*serveur-durci-deployer* ]]; then
+		pourquoi="la clé de GitHub Actions n'est pas bridée : restrict,command=\"sudo -n /usr/local/sbin/serveur-durci-deployer …\" devant la clé"
+		return 1
+	fi
+	if ! visudo -c > /dev/null 2>&1; then
+		pourquoi="la configuration de sudo est cassée : sudo visudo -c"
+		return 1
+	fi
+	droits=$(sudo -l -U deploy 2> /dev/null)
+	if ! grep -q 'serveur-durci-deployer' <<< "$droits"; then
+		pourquoi="deploy n'a pas le droit de lancer le déploiement en root (fichiers/deploiement/sudoers)"
+		return 1
+	fi
+	if grep -Eq '\) (NOPASSWD: )?ALL$' <<< "$droits"; then
+		pourquoi="deploy a tous les droits de root : il ne doit pouvoir lancer que serveur-durci-deployer"
+		return 1
+	fi
+	debut=$(grep -n ' début mode=normal .* par=deploy$' "$JOURNAL" 2> /dev/null | tail -n1 | cut -d: -f1)
+	if [ -z "$debut" ]; then
+		pourquoi="pas encore de déploiement par la CI : les secrets CLE_DEPLOIEMENT et HOTE_CONNU, la variable SERVEUR, puis un push sur main"
+		return 1
+	fi
+	fin=$(tail -n +"$debut" "$JOURNAL" | grep -m1 ' fin mode=normal ')
+	code=$(sed -n 's/.* code=\([0-9]*\).*/\1/p' <<< "$fin")
+	commit=$(sed -n 's/.* commit=\([0-9a-f]*\).*/\1/p' <<< "$fin")
+	if [ "$code" != 0 ]; then
+		pourquoi="le dernier déploiement par la CI s'est arrêté (code ${code:-?}) : regarde le journal de l'étape Déploiement (onglet Actions)"
+		return 1
+	fi
+	if [ "$commit" != "$HEAD_SERVEUR" ]; then
+		pourquoi="le dernier déploiement par la CI n'est pas sur le commit du serveur (${HEAD_SERVEUR:0:7}) : pousse sur main, et regarde l'onglet Actions"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"P1-01|★  |Ton dépôt sur GitHub, et sur ton serveur"
+	"P1-02|★  |La CI est verte"
+	"P1-03|★★ |Le pare-feu, sans t'enfermer dehors"
+	"P1-04|★★ |fail2ban fait taire les robots"
+	"P1-05|★  |Les mises à jour de sécurité s'installent seules"
+	"P1-06|★★ |SSH par clé seulement, décrit dans le dépôt"
+	"P1-07|★★ |Ton site du TP 5, rejoué par le dépôt"
+	"P1-08|★  |Deux déploiements, zéro surprise"
+	"P1-09|★  |Le README, la licence et tes choix à ton nom"
+	"P1-10|★★★|Chaque push se déploie tout seul"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "p1${numero#P1-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("              ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="projet1 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sProjet 1 · Ton serveur durci et automatisé : %s%s   %s(%s, %s)%s\n' \
+	"$gras" "$FQDN" "$fin" "$gris" "$NOM" "$(date '+%d/%m à %H:%M')" "$fin"
+if [ -n "$PROPRIO" ]; then
+	printf '  %sDépôt : https://github.com/%s/%s, commit %s%s\n' "$gris" "$PROPRIO" "$NOM_DEPOT" "${HEAD_SERVEUR:0:7}" "$fin"
+fi
+printf '\n'
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /opt/mboa/TICKETS-PROJET1%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

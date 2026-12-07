@@ -1,0 +1,11 @@
+# mboa-comptes : crée un compte pour chaque membre de l'équipe de Mboa Market.
+# Usage : sudo mboa-comptes [liste]      (par défaut : /opt/mboa/equipe.txt)
+# Écrit vite, un vendredi soir. Il « marche »... la première fois.
+
+liste=${1:-/opt/mboa/equipe.txt}
+
+for login in $(grep -v '^#' $liste); do
+	useradd -m -s /bin/bash $login
+	echo "compte créé : $login"
+done
+echo "terminé"

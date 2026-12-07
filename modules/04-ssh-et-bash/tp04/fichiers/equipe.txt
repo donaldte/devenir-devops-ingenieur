@@ -1,0 +1,7 @@
+# L'équipe de Mboa Market : un login par ligne (minuscules, sans accent).
+# Nadia a complété la liste depuis son ordinateur Windows.
+
+awa
+  koffi
+nadia
+bertrand

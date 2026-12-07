@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320">
+  <title>Novembre chez Mboa Market (entreprise fictive)</title>
+  <rect width="640" height="320" fill="#1d2433"/>
+  <circle cx="540" cy="70" r="150" fill="#c46a12" opacity="0.9"/>
+  <circle cx="90" cy="300" r="120" fill="#0f7b55" opacity="0.85"/>
+  <text x="44" y="96" fill="#f6f3ee" font-family="system-ui, sans-serif" font-size="30" font-weight="700">Novembre chez Mboa Market</text>
+  <text x="44" y="190" fill="#ffffff" font-family="system-ui, sans-serif" font-size="88" font-weight="800">−20 %</text>
+  <text x="44" y="238" fill="#f6f3ee" font-family="system-ui, sans-serif" font-size="26">sur le café de l'Ouest</text>
+  <text x="44" y="282" fill="#c9cfdb" font-family="system-ui, sans-serif" font-size="16">Jusqu'au 30 novembre · entreprise fictive du labo Runbookly</text>
+</svg>

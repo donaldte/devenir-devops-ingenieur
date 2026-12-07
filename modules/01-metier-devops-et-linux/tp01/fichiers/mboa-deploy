@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# mboa-deploy : met en ligne une nouvelle version de Mboa Market (simulation du labo).
+# Il doit tourner en root. Chaque déploiement est noté dans /var/log/mboamarket/deploy.log,
+# avec le nom de celui qui l'a lancé : c'est la traçabilité.
+set -euo pipefail
+
+if [ "${1:-}" = --verifier ]; then
+	# Utilisé par labo-verifier pour vérifier la règle sudo, sans rien déployer.
+	exit 0
+fi
+if [ "$(id -u)" -ne 0 ]; then
+	echo "mboa-deploy : il faut le lancer en root (sudo /usr/local/bin/mboa-deploy)." >&2
+	exit 1
+fi
+
+version="v1.$(date +%y%m%d.%H%M)"
+auteur="${SUDO_USER:-root}"
+echo "→ Récupération de la version $version"
+sleep 0.4
+echo "→ Copie dans /srv/mboamarket/app"
+sleep 0.4
+echo "→ Redémarrage de l'application"
+sleep 0.4
+printf '%s deploy version=%s par=%s\n' "$(date '+%F %T')" "$version" "$auteur" >>/var/log/mboamarket/deploy.log
+echo "✓ Mboa Market $version est en ligne (déployée par $auteur)."

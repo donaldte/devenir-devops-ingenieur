@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Mboa Market (entreprise fictive)</title>
+  <circle cx="32" cy="32" r="30" fill="#c46a12"/>
+  <path d="M16 44V22l8 0 8 12 8-12h8v22h-7V32l-9 13-9-13v12z" fill="#ffffff"/>
+</svg>

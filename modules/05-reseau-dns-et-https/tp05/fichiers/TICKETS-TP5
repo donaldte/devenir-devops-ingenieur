@@ -1,0 +1,115 @@
+TP 5 · Mboa Market en ligne : DNS, ports, reverse proxy et TLS
+════════════════════════════════════════════════════════════════
+
+Mboa Market ouvre sa boutique au public, sur TON sous-domaine :
+
+    https://<ton prénom>.formationdevops.xyz        (ta VM : hostname -s)
+
+Le TP a installé sur ta VM trois services, réglés « pour que ça marche » :
+
+    mboa-boutique    la boutique, en HTTP, port 8080          /etc/mboa/boutique.conf
+    mboa-admin       la console d'administration, port 9000   /etc/mboa/admin.conf
+    mboa-metriques   les métriques, en UDP, port 8125         /etc/mboa/metriques.conf
+
+Après un changement dans un .conf : sudo systemctl restart mboa-<nom>
+Leurs journaux : sudo journalctl -u mboa-boutique -f
+
+Tes réponses écrites vont dans le dossier tp05 de TON compte :  mkdir -p ~/tp05
+Vérifie ton travail autant de fois que tu veux :               sudo labo-verifier tp05
+
+Une règle : ne touche ni au port 22 ni au pare-feu dans ce TP. Le pare-feu,
+c'est le projet 1, avec la méthode qui ne t'enferme pas dehors.
+
+
+OPS-501 ★   La résolution de ton sous-domaine, de la racine à l'IP
+──────────────────────────────────────────────────────────────────
+Explique, étape par étape, comment <prénom>.formationdevops.xyz devient une
+adresse IP.
+
+Terminé quand ~/tp05/resolution.txt nomme, dans l'ordre, un serveur racine,
+un serveur de .xyz, un serveur de formationdevops.xyz, et l'IP obtenue, avec
+une phrase à chaque étape : qui demande, qui répond, et ce qu'il répond.
+
+Indice : dig +trace <prénom>.formationdevops.xyz
+
+
+OPS-502 ★   La console d'administration n'est plus sur Internet
+──────────────────────────────────────────────────────────────────
+Un client a ouvert http://<ton IP>:9000 depuis chez lui. Il ne devait pas.
+
+Terminé quand mboa-admin tourne toujours, mais n'écoute plus que sur la VM
+elle-même (127.0.0.1).
+
+Indice : sudo ss -tlnp montre qui écoute, et sur quelle adresse.
+0.0.0.0 veut dire : toutes les adresses, donc Internet aussi.
+
+
+OPS-503 ★★  nginx en reverse proxy devant la boutique
+──────────────────────────────────────────────────────────────────
+Terminé quand http://<prénom>.formationdevops.xyz/ affiche la boutique,
+servie par nginx sur le port 80, et que mboa-boutique n'écoute plus que sur
+127.0.0.1:8080 (seul nginx lui parle).
+
+Indice : sudo apt install nginx, puis un fichier dans /etc/nginx/sites-available/
+avec server_name et proxy_pass, un lien dans sites-enabled/, sudo nginx -t et
+sudo systemctl reload nginx.
+
+
+OPS-504 ★★  La boutique sait qui la demande, et par quel nom
+──────────────────────────────────────────────────────────────────
+Derrière nginx, la boutique croit que tous ses clients s'appellent 127.0.0.1.
+
+Terminé quand http(s)://<prénom>.formationdevops.xyz/whoami montre :
+  "host" : ton sous-domaine (pas 127.0.0.1:8080) ;
+  "x_forwarded_for" : l'adresse du vrai client ;
+  "x_forwarded_proto" : https, quand la requête arrive en HTTPS.
+
+Indice : proxy_set_header.
+
+
+OPS-505 ★★  HTTPS avec un vrai certificat
+──────────────────────────────────────────────────────────────────
+Terminé quand https://<prénom>.formationdevops.xyz répond avec un certificat
+valide pour ce nom, signé par une autorité reconnue (Let's Encrypt), chaîne
+complète comprise.
+
+Indice : sudo apt install certbot python3-certbot-nginx, puis
+sudo certbot --nginx -d <prénom>.formationdevops.xyz
+Let's Encrypt doit pouvoir joindre le port 80 de ta VM. Pour essayer sans
+compter dans ses limites : --dry-run d'abord.
+Vérifie avec : openssl s_client -connect <prénom>.formationdevops.xyz:443 -servername <prénom>.formationdevops.xyz
+
+
+OPS-506 ★   Le HTTP renvoie vers le HTTPS
+──────────────────────────────────────────────────────────────────
+Terminé quand http://<prénom>.formationdevops.xyz/ répond par une redirection
+permanente (301 ou 308) vers https://<prénom>.formationdevops.xyz/.
+
+Indice : curl -I http://<prénom>.formationdevops.xyz/
+
+
+OPS-507 ★   Le port UDP des métriques n'est plus ouvert au monde
+──────────────────────────────────────────────────────────────────
+Terminé quand mboa-metriques tourne toujours, mais n'écoute plus que sur
+127.0.0.1.
+
+Indice : ss -tlnp ne montre que le TCP. Pour l'UDP : ss -ulnp.
+Tester : echo ping | nc -u -w1 127.0.0.1 8125
+
+
+OPS-508 ★★★ Une requête suivie de bout en bout
+──────────────────────────────────────────────────────────────────
+Terminé quand :
+  ~/tp05/capture.pcap contient une requête HTTPS (ou HTTP) envoyée depuis
+  TON ordinateur vers ta VM : l'ouverture de la connexion TCP (SYN, SYN-ACK)
+  et le nom de ton sous-domaine ;
+  ~/tp05/bout-en-bout.txt raconte la requête, du nom à la page : la
+  résolution DNS, la connexion TCP, la poignée de main TLS, la requête HTTP,
+  nginx, la boutique. Avec l'adresse IP que ta VM a vue pour ton ordinateur,
+  et pourquoi ce n'est pas celle que montre ton ordinateur.
+
+Indice : sur ta VM, sudo tcpdump -i any -nn -w ~/tp05/capture.pcap 'tcp port 443'
+(garde l'extension .pcap : Ubuntu n'autorise tcpdump à écrire que ces fichiers-là),
+puis, depuis ton ordinateur, curl -v https://<prénom>.formationdevops.xyz/
+Pendant la requête, sudo ss -tnp montre la connexion. Ctrl+C, puis
+tcpdump -nn -r ~/tp05/capture.pcap

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# labo-verifier-relais-tp04 : posé par tp/tp04/installer.sh dans /usr/local/sbin, qui
+# passe avant /usr/local/bin. Le labo-verifier des TP d'avant n'est pas modifié.
+#   labo-verifier tp04 [--court]   vérifie le TP 4
+#   labo-verifier                  les TP d'avant, puis le TP 4
+#   le reste                       passe au labo-verifier d'avant
+moi=$(readlink -f "$0")
+suivant=""
+IFS=: read -ra dossiers <<< "${PATH:-}"
+for dossier in "${dossiers[@]}" /usr/local/bin /usr/bin /bin; do
+	candidat="$dossier/labo-verifier"
+	[ -x "$candidat" ] || continue
+	[ "$(readlink -f "$candidat")" = "$moi" ] && continue
+	grep -q 'labo-verifier-relais-tp04' "$candidat" 2> /dev/null && continue
+	suivant="$candidat"
+	break
+done
+
+tp04=/usr/local/lib/labo-tp04/verifier
+case "${1:-}" in
+tp04)
+	shift
+	exec "$tp04" "$@"
+	;;
+"")
+	if [ -n "$suivant" ]; then
+		"$suivant"
+		echo
+	fi
+	exec "$tp04"
+	;;
+esac
+if [ -n "$suivant" ]; then
+	exec "$suivant" "$@"
+fi
+echo "labo-verifier : seul le TP 4 est installé sur cette machine (sudo labo-verifier tp04)" >&2
+exit 1

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# mboa-comptes : crée un compte pour chaque membre de l'équipe de Mboa Market.
+# Usage : sudo mboa-comptes [liste]      (par défaut : /opt/mboa/equipe.txt)
+# Se relance sans rien casser : un compte qui existe déjà est laissé tel quel.
+set -euo pipefail
+
+liste=${1:-/opt/mboa/equipe.txt}
+
+# OPS-407 : sans liste lisible, on s'arrête tout de suite, et on dit pourquoi (sur stderr).
+if [ ! -r "$liste" ]; then
+	echo "mboa-comptes : la liste « $liste » est introuvable ou illisible" >&2
+	exit 1
+fi
+
+# OPS-406 : une ligne à la fois, même la dernière sans retour à la ligne.
+while IFS= read -r ligne || [ -n "$ligne" ]; do
+	# Les espaces et le \r des fichiers Windows ne font pas partie du login.
+	login=$(printf '%s' "$ligne" | tr -d '[:space:]')
+	# Une ligne vide ou un commentaire n'est pas un compte.
+	[ -n "$login" ] || continue
+	case "$login" in
+	\#*) continue ;;
+	esac
+	if id -u "$login" > /dev/null 2>&1; then
+		echo "déjà là : $login"
+	else
+		useradd -m -s /bin/bash "$login"
+		echo "compte créé : $login"
+	fi
+done < "$liste"
+echo "terminé"

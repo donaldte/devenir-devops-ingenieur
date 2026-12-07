@@ -1,0 +1,27 @@
+# La passerelle de déploiement de Mboa Market (TP 4).
+#
+# Un deuxième serveur SSH, à côté de celui de la machine : il n'écoute que sur
+# 127.0.0.1, port 2222. Tu peux le casser sans risque : ton accès à la machine
+# passe par l'autre serveur (port 22), que ce TP ne touche jamais.
+#
+#   vérifier la syntaxe      sudo sshd -t -f /etc/mboa/passerelle/sshd_config
+#   les réglages effectifs   sudo sshd -T -f /etc/mboa/passerelle/sshd_config
+#   recharger                sudo systemctl reload mboa-passerelle
+#   le journal               sudo journalctl -u mboa-passerelle -n 30
+
+Include /etc/mboa/passerelle/sshd_config.d/*.conf
+
+Port 2222
+ListenAddress 127.0.0.1
+HostKey /etc/mboa/passerelle/ssh_host_ed25519_key
+PidFile /run/mboa-passerelle.pid
+
+# Réglé « pour que ça marche », un vendredi soir :
+PermitRootLogin yes
+MaxAuthTries 6
+LoginGraceTime 120
+X11Forwarding yes
+
+UsePAM yes
+PrintMotd no
+Subsystem sftp /usr/lib/openssh/sftp-server

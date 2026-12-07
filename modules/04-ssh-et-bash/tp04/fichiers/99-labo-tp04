@@ -1,0 +1,37 @@
+#!/bin/sh
+# Les tickets du TP 4 à chaque connexion (posé par tp/tp04/installer.sh).
+[ -x /usr/local/lib/labo-tp04/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp04/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp04/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp04/dernier-score)
+fi
+printf '\n'
+printf "  ${cyan}${gras}TP 4${fin} · Mboa Market : la passerelle de déploiement et les comptes\n"
+printf "  ${gris}──────────────────────────────────────────────────────────${fin}\n"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-401|★  |Le compte deploy, sans mot de passe
+OPS-402|★  |La clé de la CI ouvre le compte deploy
+OPS-403|★★ |Durcir le SSH de la passerelle (127.0.0.1:2222)
+OPS-404|★★ |Seul deploy entre sur la passerelle
+OPS-405|★  |mboa-comptes commence comme un vrai script
+OPS-406|★★ |mboa-comptes se relance sans rien casser
+OPS-407|★★ |mboa-comptes s'arrête net si la liste manque
+OPS-408|★★★|La clé de la CI ne fait qu'une chose
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf "  Dernière vérification : ${gras}%s${fin} ${gris}(le %s)${fin}\n" "$(echo "$dernier" | cut -d' ' -f2)" "$quand"
+fi
+printf "  Les tickets en entier : ${gras}less /opt/mboa/TICKETS-TP4${fin}\n"
+printf "  Vérifier ton travail  : ${gras}sudo labo-verifier tp04${fin}\n"

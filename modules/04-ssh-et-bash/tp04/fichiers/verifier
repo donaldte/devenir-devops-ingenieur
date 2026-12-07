@@ -1,0 +1,420 @@
+#!/usr/bin/env bash
+# labo-verifier tp04 : vérifie le TP 4 (Mboa Market : la passerelle et les comptes).
+#   sudo labo-verifier tp04           le détail, ticket par ticket
+#   sudo labo-verifier tp04 --court   une ligne pour « tp.sh notes » : tp04 5/8 OPS-401=ok …
+#
+# Il ne change rien au travail de l'élève : il entre sur la passerelle comme la CI
+# et comme stagiaire, et lance mboa-comptes sur une liste de test (des comptes
+# mboa-test-*, supprimés juste après).
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp04" >&2
+	exit 1
+fi
+
+CONF=/etc/mboa/passerelle/sshd_config
+VAR=/var/lib/labo-tp04
+CI="$VAR/ci_ed25519"
+STAGIAIRE="$VAR/stagiaire_ed25519"
+SCRIPT=/usr/local/bin/mboa-comptes
+SERVICE=mboa-passerelle
+TESTS=(mboa-test-a mboa-test-b mboa-test-c)
+
+if [ ! -f "$CI" ] || [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 4 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# passerelle <clé> <compte> <commande> [options ssh…] : entrer sur la passerelle comme la CI.
+passerelle() {
+	local cle="$1" compte="$2" commande="$3"
+	shift 3
+	timeout 20 ssh -F /dev/null -p 2222 -i "$cle" -o IdentitiesOnly=yes -o BatchMode=yes \
+		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null \
+		-o ConnectTimeout=5 -o LogLevel=ERROR "$@" "$compte@127.0.0.1" "$commande" < /dev/null
+}
+
+active() {
+	if ! systemctl is-active --quiet "$SERVICE"; then
+		pourquoi="la passerelle est arrêtée : sudo systemctl status $SERVICE, puis sudo journalctl -u $SERVICE -n 20"
+		return 1
+	fi
+}
+
+cle_de() { awk '{print $2}' "$1.pub"; }
+
+reglages() { sshd -T -f "$CONF" 2> /dev/null; }
+
+# Pourquoi la clé de la CI n'ouvre pas deploy : la première cause trouvée.
+diagnostic_deploy() {
+	local ak=/home/deploy/.ssh/authorized_keys chemin proprietaire droits
+	if [ ! -d /home/deploy/.ssh ]; then
+		echo "/home/deploy/.ssh n'existe pas"
+		return
+	fi
+	if [ ! -f "$ak" ]; then
+		echo "$ak n'existe pas"
+		return
+	fi
+	if ! grep -qF "$(cle_de "$CI")" "$ak"; then
+		echo "$ak ne contient pas la clé /opt/mboa/cles/ci.pub"
+		return
+	fi
+	for chemin in /home/deploy /home/deploy/.ssh "$ak"; do
+		proprietaire=$(stat -c %U "$chemin")
+		droits=$(stat -c %a "$chemin")
+		if [ "$proprietaire" != deploy ] && [ "$proprietaire" != root ]; then
+			echo "$chemin appartient à $proprietaire, pas à deploy : sshd refuse la clé"
+			return
+		fi
+		if [ $((8#$droits & 8#022)) -ne 0 ]; then
+			echo "$chemin est modifiable par d'autres que deploy ($droits) : sshd refuse la clé"
+			return
+		fi
+	done
+	echo "la clé est en place, mais la passerelle la refuse : sudo journalctl -u $SERVICE -n 20"
+}
+
+ops401() {
+	if ! getent passwd deploy > /dev/null; then
+		pourquoi="le compte deploy n'existe pas"
+		return 1
+	fi
+	local dossier shell etat
+	dossier=$(getent passwd deploy | cut -d: -f6)
+	shell=$(getent passwd deploy | cut -d: -f7)
+	if [ "$(id -u deploy)" -eq 0 ]; then
+		pourquoi="deploy a l'UID 0 : c'est un deuxième root"
+		return 1
+	fi
+	if [ "$dossier" != /home/deploy ] || [ ! -d /home/deploy ]; then
+		pourquoi="deploy n'a pas son dossier /home/deploy (useradd -m)"
+		return 1
+	fi
+	case "$shell" in
+	*/bash) ;;
+	*)
+		pourquoi="le shell de deploy est « $shell », pas bash (sudo usermod -s /bin/bash deploy)"
+		return 1
+		;;
+	esac
+	etat=$(passwd -S deploy 2> /dev/null | awk '{print $2}')
+	case "$etat" in
+	L) ;;
+	NP)
+		pourquoi="deploy a un mot de passe VIDE : n'importe qui entre. Verrouille-le : sudo passwd -l deploy"
+		return 1
+		;;
+	*)
+		pourquoi="deploy a un mot de passe : sudo passwd -l deploy le verrouille (la CI entre avec sa clé)"
+		return 1
+		;;
+	esac
+	if id -nG deploy | tr ' ' '\n' | grep -qxE 'sudo|admin|wheel'; then
+		pourquoi="deploy est dans le groupe sudo : la CI n'a pas besoin d'être root (sudo gpasswd -d deploy sudo)"
+		return 1
+	fi
+	if sudo -n -l -U deploy 2> /dev/null | grep -q 'may run the following'; then
+		pourquoi="deploy a des droits sudo (sudo -l -U deploy) : retire-les"
+		return 1
+	fi
+}
+
+ops402() {
+	if ! getent passwd deploy > /dev/null; then
+		pourquoi="d'abord OPS-401 : le compte deploy"
+		return 1
+	fi
+	active || return 1
+	if passerelle "$CI" deploy true > /dev/null 2>&1; then
+		return 0
+	fi
+	pourquoi="la clé de la CI n'ouvre pas deploy : $(diagnostic_deploy)"
+	return 1
+}
+
+ops403() {
+	local tout valeur attendu methodes
+	if ! tout=$(sshd -T -f "$CONF" 2>&1); then
+		pourquoi="sshd refuse la configuration : $(printf '%s\n' "$tout" | grep -v '^$' | head -n1)"
+		return 1
+	fi
+	for attendu in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" "x11forwarding no"; do
+		valeur=$(printf '%s\n' "$tout" | grep -m1 "^${attendu%% *} ")
+		if [ "$valeur" != "$attendu" ]; then
+			pourquoi="sshd -T montre « $valeur », il faut « $attendu »"
+			return 1
+		fi
+	done
+	valeur=$(printf '%s\n' "$tout" | awk '$1 == "maxauthtries" {print $2}')
+	if [ "${valeur:-99}" -gt 3 ]; then
+		pourquoi="sshd -T montre « maxauthtries $valeur », il faut 3 ou moins"
+		return 1
+	fi
+	valeur=$(printf '%s\n' "$tout" | awk '$1 == "logingracetime" {print $2}')
+	if [ "${valeur:-999}" -gt 30 ] || [ "${valeur:-0}" -eq 0 ]; then
+		pourquoi="sshd -T montre « logingracetime $valeur », il faut 30 ou moins (0 veut dire : sans limite)"
+		return 1
+	fi
+	active || return 1
+	methodes=$(timeout 20 ssh -F /dev/null -p 2222 -v -o BatchMode=yes -o PubkeyAuthentication=no \
+		-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=5 \
+		sonde-tp04@127.0.0.1 true < /dev/null 2>&1 |
+		tr -d '\r' | sed -n 's/^debug1: Authentications that can continue: //p' | head -n1)
+	if [ "$methodes" != publickey ]; then
+		pourquoi="la configuration est bonne, mais la passerelle en marche propose encore « ${methodes:-?} » : recharge-la (sudo systemctl reload $SERVICE)"
+		return 1
+	fi
+}
+
+ops404() {
+	active || return 1
+	local tout comptes groupes entree groupe gid membre
+	tout=$(reglages)
+	comptes=$(printf '%s\n' "$tout" | awk '$1 == "allowusers" {print $2}')
+	groupes=$(printf '%s\n' "$tout" | awk '$1 == "allowgroups" {print $2}')
+	if [ -z "$comptes$groupes" ]; then
+		pourquoi="la passerelle laisse entrer tous les comptes : il manque AllowUsers"
+		return 1
+	fi
+	for entree in $comptes; do
+		if [ "${entree%%@*}" != deploy ]; then
+			pourquoi="AllowUsers laisse entrer aussi « $entree » : seul deploy doit entrer"
+			return 1
+		fi
+	done
+	for groupe in $groupes; do
+		gid=$(getent group "$groupe" | cut -d: -f3)
+		for membre in $(getent group "$groupe" | cut -d: -f4 | tr ',' ' ') \
+			$(getent passwd | awk -F: -v gid="${gid:-x}" '$4 == gid {print $1}'); do
+			if [ "$membre" != deploy ]; then
+				pourquoi="AllowGroups $groupe laisse entrer aussi $membre : seul deploy doit entrer"
+				return 1
+			fi
+		done
+	done
+	if ! getent passwd stagiaire > /dev/null || ! grep -qF "$(cle_de "$STAGIAIRE")" /home/stagiaire/.ssh/authorized_keys 2> /dev/null; then
+		pourquoi="le compte stagiaire ou sa clé a disparu : relance l'installation du TP. C'est la passerelle qui doit le refuser"
+		return 1
+	fi
+	if ! passerelle "$CI" deploy true > /dev/null 2>&1; then
+		pourquoi="deploy n'entre pas sur la passerelle : OPS-402 d'abord"
+		return 1
+	fi
+	if passerelle "$STAGIAIRE" stagiaire true > /dev/null 2>&1; then
+		pourquoi="stagiaire entre encore : la passerelle a-t-elle été rechargée ? (sudo systemctl reload $SERVICE)"
+		return 1
+	fi
+}
+
+# Le premier mot de la commande est set, et elle active -e, -u et pipefail.
+set_strict() {
+	local mots mot e=0 u=0 p=0
+	read -ra mots <<< "$1"
+	[ "${mots[0]:-}" = set ] || return 1
+	for mot in "${mots[@]:1}"; do
+		case "$mot" in
+		errexit) e=1 ;;
+		nounset) u=1 ;;
+		pipefail) p=1 ;;
+		-o) ;;
+		-*)
+			[[ "$mot" == *e* ]] && e=1
+			[[ "$mot" == *u* ]] && u=1
+			;;
+		esac
+	done
+	[ "$e$u$p" = 111 ]
+}
+
+ops405() {
+	local premiere commande
+	if [ ! -f "$SCRIPT" ]; then
+		pourquoi="$SCRIPT n'existe plus"
+		return 1
+	fi
+	if [ ! -x "$SCRIPT" ]; then
+		pourquoi="$SCRIPT n'est pas exécutable (sudo chmod 755 $SCRIPT)"
+		return 1
+	fi
+	premiere=$(head -n1 "$SCRIPT" | tr -d '\r')
+	case "$premiere" in
+	'#!/usr/bin/env bash' | '#!/bin/bash' | '#!/usr/bin/bash') ;;
+	'#!'*)
+		pourquoi="la première ligne lance « ${premiere#\#!} », pas bash"
+		return 1
+		;;
+	*)
+		pourquoi="la première ligne doit dire qui lance le script : #!/usr/bin/env bash"
+		return 1
+		;;
+	esac
+	if ! bash -n "$SCRIPT" 2> "$tmp/syntaxe"; then
+		pourquoi="bash -n trouve une erreur : $(head -n1 "$tmp/syntaxe")"
+		return 1
+	fi
+	commande=$(awk 'NR > 1 && !/^[[:space:]]*(#|$)/ { print; exit }' "$SCRIPT" | tr -d '\r')
+	if ! set_strict "$commande"; then
+		pourquoi="la première commande doit être « set -euo pipefail » (c'est « ${commande:-rien} »)"
+		return 1
+	fi
+}
+
+# Le script, lancé comme par root, avec un environnement propre.
+lancer() {
+	env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \
+		timeout 30 "$SCRIPT" "$@" < /dev/null
+}
+
+nettoyer_tests() {
+	local login
+	for login in "${TESTS[@]}" mboa-test-z; do
+		if getent passwd "$login" > /dev/null; then
+			pkill -KILL -u "$login" 2> /dev/null
+			userdel -r "$login" > /dev/null 2>&1
+		fi
+	done
+	return 0
+}
+
+ops406() {
+	local liste="$tmp/equipe-test.txt" code login
+	if [ ! -x "$SCRIPT" ]; then
+		pourquoi="$SCRIPT n'est pas exécutable"
+		return 1
+	fi
+	nettoyer_tests
+	# Comme la vraie liste : un commentaire, une ligne vide, une ligne Windows (\r\n),
+	# des espaces autour d'un login, une dernière ligne sans retour à la ligne.
+	printf '# Liste de test de labo-verifier : mboa-test-z est dans un commentaire, ce n est pas un compte\n\nmboa-test-a\r\n   mboa-test-b  \nmboa-test-c' > "$liste"
+	lancer "$liste" > "$tmp/sortie1" 2>&1
+	code=$?
+	if [ "$code" -ne 0 ]; then
+		pourquoi="sur une liste de test, mboa-comptes finit avec le code $code : « $(tail -n1 "$tmp/sortie1" | tr -d '\r') »"
+		nettoyer_tests
+		return 1
+	fi
+	for login in "${TESTS[@]}"; do
+		if ! getent passwd "$login" > /dev/null; then
+			pourquoi="sur une liste de test, le compte $login n'a pas été créé (une ligne Windows, des espaces, une dernière ligne sans retour ? et le script lit-il la liste donnée en argument ?)"
+			nettoyer_tests
+			return 1
+		fi
+		if [ ! -d "/home/$login" ]; then
+			pourquoi="le compte $login n'a pas de dossier /home/$login (useradd -m)"
+			nettoyer_tests
+			return 1
+		fi
+	done
+	if getent passwd mboa-test-z > /dev/null; then
+		pourquoi="un commentaire de la liste est devenu un compte (mboa-test-z)"
+		nettoyer_tests
+		return 1
+	fi
+	lancer "$liste" > "$tmp/sortie2" 2>&1
+	code=$?
+	nettoyer_tests
+	if [ "$code" -ne 0 ]; then
+		pourquoi="relancé sur la même liste, mboa-comptes finit avec le code $code : « $(tail -n1 "$tmp/sortie2" | tr -d '\r') »"
+		return 1
+	fi
+}
+
+ops407() {
+	local code
+	if [ ! -x "$SCRIPT" ]; then
+		pourquoi="$SCRIPT n'est pas exécutable"
+		return 1
+	fi
+	lancer "$tmp/cette-liste-n-existe-pas.txt" > "$tmp/sortie" 2> "$tmp/erreurs"
+	code=$?
+	if [ "$code" -eq 124 ]; then
+		pourquoi="avec une liste absente, mboa-comptes ne s'arrête pas (30 secondes)"
+		return 1
+	fi
+	if [ "$code" -eq 0 ]; then
+		pourquoi="avec une liste absente, mboa-comptes finit avec le code 0, comme si tout allait bien"
+		return 1
+	fi
+	if [ ! -s "$tmp/erreurs" ]; then
+		pourquoi="le code de retour est bon ($code), mais rien n'est écrit sur la sortie d'erreur (>&2)"
+		return 1
+	fi
+}
+
+ops408() {
+	local sortie
+	active || return 1
+	if ! passerelle "$CI" deploy true > /dev/null 2>&1; then
+		pourquoi="la clé de la CI n'ouvre pas deploy : OPS-402 d'abord"
+		return 1
+	fi
+	sortie=$(passerelle "$CI" deploy 'echo "mboa-$((6 * 7))"' 2> /dev/null)
+	if printf '%s\n' "$sortie" | grep -q 'mboa-42'; then
+		pourquoi="avec la clé de la CI, on lance encore n'importe quelle commande : command=\"/usr/local/bin/mboa-deployer\" devant la clé"
+		return 1
+	fi
+	if ! printf '%s\n' "$sortie" | grep -q '^mboa-deployer :'; then
+		pourquoi="la clé de la CI ne lance pas /usr/local/bin/mboa-deployer"
+		return 1
+	fi
+	if passerelle "$CI" deploy true -o ExitOnForwardFailure=yes -R 127.0.0.1:0:127.0.0.1:9 > /dev/null 2>&1; then
+		pourquoi="avec la clé de la CI, on ouvre encore un tunnel (redirection de port) : il manque restrict"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"OPS-401|★  |Le compte deploy, sans mot de passe"
+	"OPS-402|★  |La clé de la CI ouvre le compte deploy"
+	"OPS-403|★★ |Durcir le SSH de la passerelle (127.0.0.1:2222)"
+	"OPS-404|★★ |Seul deploy entre sur la passerelle"
+	"OPS-405|★  |mboa-comptes commence comme un vrai script"
+	"OPS-406|★★ |mboa-comptes se relance sans rien casser"
+	"OPS-407|★★ |mboa-comptes s'arrête net si la liste manque"
+	"OPS-408|★★★|La clé de la CI ne fait qu'une chose"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp04 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 4 · Mboa Market : la passerelle et les comptes%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$(hostname -s)" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /opt/mboa/TICKETS-TP4%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

@@ -1,0 +1,18 @@
+[Unit]
+Description=Passerelle SSH de Mboa Market (TP 4, 127.0.0.1:2222)
+After=network.target
+
+[Service]
+ExecStartPre=/usr/sbin/sshd -t -f /etc/mboa/passerelle/sshd_config
+ExecStart=/usr/sbin/sshd -D -f /etc/mboa/passerelle/sshd_config
+ExecReload=/usr/sbin/sshd -t -f /etc/mboa/passerelle/sshd_config
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

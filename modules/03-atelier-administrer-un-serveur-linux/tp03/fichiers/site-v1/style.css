@@ -1,0 +1,91 @@
+/* Mboa Market, la boutique (labo Runbookly, entreprise fictive). */
+:root {
+  --fond: #f6f3ee;
+  --carte: #ffffff;
+  --encre: #1d2433;
+  --gris: #5d6678;
+  --vert: #0f7b55;
+  --rouge: #b42318;
+  --ocre: #c46a12;
+  --bord: #e3ddd2;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fond);
+  color: var(--encre);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+.entete {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 24px;
+  background: var(--encre);
+  color: #fff;
+}
+.entete strong { display: block; font-size: 1.25rem; }
+.entete span { color: #c9cfdb; font-size: 0.9rem; }
+
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 40px; }
+h1 { margin: 8px 0 4px; font-size: 1.7rem; }
+.note { color: var(--gris); margin: 0 0 22px; }
+
+.bandeau {
+  display: block;
+  margin: 0 0 22px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: var(--ocre);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.produits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 14px;
+}
+.produits li {
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.produits h2 { font-size: 1.05rem; margin: 0 0 4px; }
+.produits p { margin: 2px 0; color: var(--gris); }
+.produits .prix { color: var(--encre); font-weight: 700; margin-top: 8px; }
+.stock { font-size: 0.9rem; }
+.stock.ok { color: var(--vert); }
+.stock.epuise, .stock.ko { color: var(--rouge); }
+
+.promos { list-style: none; padding: 0; margin: 0 0 20px; }
+.promos li {
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+}
+.affiche { width: 100%; max-width: 640px; height: auto; border-radius: 12px; display: block; margin: 0 0 20px; }
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--gris);
+  font-size: 0.85rem;
+  border-top: 1px solid var(--bord);
+}

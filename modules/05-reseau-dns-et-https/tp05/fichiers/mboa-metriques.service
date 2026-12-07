@@ -1,0 +1,18 @@
+[Unit]
+Description=Mboa Market : les métriques, en UDP, port 8125 (TP 5)
+After=network.target
+
+[Service]
+User=mboa-web
+Group=mboa-web
+EnvironmentFile=/etc/mboa/metriques.conf
+ExecStart=/usr/bin/python3 /usr/local/lib/labo-tp05/metriques.py
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Mboa Market : la console d'administration, en HTTP, port 9000 (TP 5)
+After=network.target
+
+[Service]
+User=mboa-web
+Group=mboa-web
+EnvironmentFile=/etc/mboa/admin.conf
+ExecStart=/usr/bin/python3 /usr/local/lib/labo-tp05/admin.py
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
