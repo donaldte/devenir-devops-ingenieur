@@ -15,17 +15,14 @@ De l'installation d'Ansible aux rôles testés. Un playbook rangé en deux rôle
 - séparer la préproduction et la production avec deux inventaires ;
 - chiffrer un secret avec `ansible-vault` ; faire relire le code par ansible-lint et tester un rôle avec Molecule.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 26 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 8 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (8 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Pratique : l'exercice et le défi
 
-Pendant le cours, tout s'écrit en direct dans `~/mboa-ansible` : refais-le avec le [déroulé](cours/deroule.md).
+Pendant le cours, tout s'écrit en direct dans `~/mboa-ansible` : refais-le en suivant le replay. L'état final du
+projet est dans [`correction/mboa-ansible/`](correction/mboa-ansible/).
 
 - **L'exercice (★★)** : le playbook rangé en deux rôles, `durcissement` et `docker`, avec leurs variables.
 - **Le défi** : un secret chiffré avec `ansible-vault` (le jeton de l'API), et le rôle `durcissement` testé avec

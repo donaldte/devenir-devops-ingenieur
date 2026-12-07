@@ -1,7 +1,7 @@
 # Licence des contenus
 
-Les **contenus pédagogiques** de ce dépôt (les diapos et les supports en PDF, les déroulés des séances,
-les énoncés des TP et des projets, les textes des corrections) sont © 2026 Donald Tedom, sous licence
+Les **contenus pédagogiques** de ce dépôt (les supports en PDF, les énoncés des TP et des projets, les
+textes des corrections) sont © 2026 Donald Tedom, sous licence
 **Creative Commons Attribution - Pas d'utilisation commerciale - Partage dans les mêmes conditions 4.0
 International** ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr)).
 

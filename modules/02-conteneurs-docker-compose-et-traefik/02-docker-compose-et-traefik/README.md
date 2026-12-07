@@ -15,13 +15,9 @@ La boutique Mboa Market, version 2, en trois conteneurs. D'abord à la main, ave
 - décrire une application dans un `compose.yaml` : services, réseaux, volumes, healthchecks, `depends_on` ;
 - savoir ce que `docker compose down -v` détruit.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 36 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 17 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (17 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

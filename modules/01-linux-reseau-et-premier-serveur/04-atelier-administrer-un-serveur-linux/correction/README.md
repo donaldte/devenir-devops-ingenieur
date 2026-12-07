@@ -4,7 +4,7 @@
 > qu'après, ou quand tu bloques vraiment. Ce corrigé a été écrit pour le formateur de la formation :
 > quand il parle de « centrale » (sa machine) ou des « élèves », lis « ta machine » et « toi ».
 
-Le déroulé de l'atelier, minute par minute, avec chaque commande expliquée morceau par morceau, est dans le script de l'atelier (`atelier-0811-demo.md`). Ici, l'essentiel de chaque ticket : les commandes, ce qu'elles répondent, et les erreurs fréquentes.
+Ici, l'essentiel de chaque ticket : les commandes, ce qu'elles répondent, et les erreurs fréquentes.
 
 ## Partie 1 — Les comptes, Nginx et la boutique
 

@@ -1,6 +1,6 @@
 # Corrigé du projet 3 — la CI/CD de Mboa Market
 
-> **Essaie d'abord sans regarder.** Fais les étapes avec le déroulé, et ne viens ici qu'après, ou quand tu
+> **Essaie d'abord sans regarder.** Fais les étapes en suivant le replay, et ne viens ici qu'après, ou quand tu
 > bloques vraiment. Les fichiers de chaque étape, un par un, sont dans [`../etapes/`](../etapes/).
 
 [`mboa-market/`](mboa-market/) est le dépôt **tel qu'il est à la fin de l'atelier** : la boutique du

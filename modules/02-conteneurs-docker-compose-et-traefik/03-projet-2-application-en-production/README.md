@@ -48,13 +48,9 @@ flowchart LR
 | `redis` | les produits en cache, le compteur | back | aucun |
 | `sauvegarde` | `pg_dump` chaque minute ; la dernière heure est gardée | back | aucun |
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 33 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 18 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (18 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Le projet
 

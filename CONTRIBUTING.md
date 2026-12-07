@@ -10,7 +10,7 @@ modèle :
 
 - **Un TP ou un projet ne marche pas** : le module et la séance, le TP, la commande lancée, et **ce qu'elle affiche**
   (copie le texte, pas une photo de l'écran). Ajoute la sortie de `sudo labo-verifier <tp>`.
-- **Une question sur le cours** : le module et la séance, le passage (diapo, ligne du déroulé), ta question.
+- **Une question sur le cours** : le module et la séance, le passage (minute du replay, page du support), ta question.
 
 > Ne colle jamais un mot de passe, une clé privée, un jeton ou le contenu d'un fichier `.env` dans une issue.
 

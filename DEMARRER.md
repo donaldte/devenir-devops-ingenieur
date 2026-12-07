@@ -97,14 +97,13 @@ sudo labo-reinitialiser tp01         # tout recommencer : ton travail est mis de
 
 Le [programme](README.md#programme) range les séances par module. Pour chaque séance, dans l'ordre :
 
-1. **Regarde le replay**, avec les **diapos** de la séance ouvertes à côté (`cours/diapos.pdf`).
-2. **Refais les démos** : le **déroulé** (`cours/deroule.md`) contient chaque commande tapée pendant la
-   séance, expliquée morceau par morceau, avec ce qu'elle affiche.
+1. **Regarde le replay**, avec le **support** de la séance ouvert à côté (`cours/support.pdf`) : l'essentiel
+   du cours, à garder.
+2. **Refais les démonstrations** du replay sur ta machine de labo.
 3. **Installe le TP** et fais les tickets : `sudo ./labo.sh installer tpNN`.
 4. **Vérifie** jusqu'au score complet : `sudo labo-verifier tpNN`.
 5. **Compare avec la correction** (`correction/`), seulement après : tu y trouveras d'autres façons de
    faire, et les erreurs les plus fréquentes.
-6. **Relis le support** (`cours/support.pdf`) : l'essentiel de la séance, à garder.
 
 > **Un journal de bord.** Le TP 1 te fait créer un dépôt `devops-journal` sur GitHub. Note-y chaque
 > ticket : le problème, la commande, la preuve. Au bout de la formation, c'est ton portfolio.
@@ -125,7 +124,7 @@ sudo ./labo.sh preparer alice --domaine mondomaine.com
 ```
 
 > Pendant la formation, chaque élève avait `prénom.formationdevops.xyz`. Partout où tu lis
-> `formationdevops.xyz` dans les tickets et les déroulés, mets ton domaine.
+> `formationdevops.xyz` dans les tickets et les corrections, mets ton domaine.
 
 ## 6. Si ça coince
 
@@ -134,7 +133,7 @@ sudo ./labo.sh preparer alice --domaine mondomaine.com
 | `labo.sh : lance-le avec sudo` | `sudo ./labo.sh …` |
 | `la machine s'appelle « labo », mais il n'y a pas de compte « labo »` | `sudo ./labo.sh preparer <prénom>` d'abord |
 | `labo-verifier : commande introuvable` | installe d'abord un TP : `sudo ./labo.sh installer tp01` |
-| un ticket reste rouge | lis la ligne `→` sous le ticket : c'est l'indice ; puis le déroulé, puis la correction |
+| un ticket reste rouge | lis la ligne `→` sous le ticket : c'est l'indice ; puis le replay, puis la correction |
 | le TP 7 ou le TP 10 parle de Docker | Docker s'installe au premier ticket du TP 7 (OPS-701) ; le TP 10 en a besoin |
 | tu t'es enfermé dehors (pare-feu, SSH) | Multipass : `multipass shell labo` passe toujours ; hébergeur : sa console web (KVM/VNC) |
 | la machine est trop abîmée | Multipass : `multipass delete --purge labo`, puis recrée-la ; hébergeur : « réinstaller » |

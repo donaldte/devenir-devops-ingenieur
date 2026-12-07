@@ -14,13 +14,9 @@ Lundi matin, la pré-production de Mboa Market va mal : le site rame, l'API ne r
 - programmer une tâche (`cron`, timers systemd) ;
 - trouver ce qui remplit un disque, y compris un fichier supprimé mais encore ouvert.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 33 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 32 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/demo.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (32 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

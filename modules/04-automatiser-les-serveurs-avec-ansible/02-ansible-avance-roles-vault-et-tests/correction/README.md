@@ -1,6 +1,6 @@
 # Corrigé de l'exercice 3 et du défi — mboa-ansible
 
-> **Essaie d'abord sans regarder.** Écris le projet avec le déroulé, et ne viens ici qu'après, ou quand tu
+> **Essaie d'abord sans regarder.** Écris le projet en suivant le replay, et ne viens ici qu'après, ou quand tu
 > bloques vraiment.
 
 [`mboa-ansible/`](mboa-ansible/) est l'état final du projet écrit pendant le cours :

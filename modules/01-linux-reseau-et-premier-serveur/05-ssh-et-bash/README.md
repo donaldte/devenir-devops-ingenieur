@@ -15,13 +15,9 @@ Mboa Market automatise ses déploiements : la CI, le robot qui teste et publie l
 - écrire un script strict (`set -euo pipefail`) et idempotent ;
 - brider une clé pour qu'elle ne puisse lancer qu'une commande.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 22 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 8 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (8 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

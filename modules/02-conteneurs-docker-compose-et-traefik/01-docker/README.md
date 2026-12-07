@@ -15,13 +15,9 @@ Deux heures en une soirée : la première rattrape le shell (lire un script d'en
 - écrire un Dockerfile multi-étapes, avec un utilisateur non root et un healthcheck ;
 - garder les données dans un volume, et publier un port sans trouer ton pare-feu.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 28 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 18 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (18 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

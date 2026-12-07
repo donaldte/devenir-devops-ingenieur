@@ -15,13 +15,9 @@ Une commande pour régler dix machines comme une seule. Le TP installe sur ta ma
 - utiliser des variables (`group_vars`, `inventory_hostname`) et un template ;
 - vérifier l'idempotence : le deuxième passage dit `changed=0`.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 15 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 5 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (5 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

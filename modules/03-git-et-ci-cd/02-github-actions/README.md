@@ -16,13 +16,9 @@ L'intégration, la livraison et le déploiement continus, sur un vrai dépôt de
 - écrire une action composite, un workflow réutilisable, une tâche programmée ;
 - SemVer, et une livraison avec approbation ; la sécurité d'une CI (permissions, injection, zizmor, CodeQL).
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 33 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 26 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (26 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Pratique : les démonstrations, sur ton GitHub
 
@@ -36,8 +32,8 @@ bash modules/03-git-et-ci-cd/02-github-actions/demo/preparer.sh git@github.com:<
 ```
 
 Puis règle le dépôt comme le dit [`demo/LISEZMOI.md`](demo/LISEZMOI.md) (fusion, environnement `production`,
-Dependabot, CodeQL), et rejoue les démos **D1 à D8** avec le [déroulé](cours/deroule.md) : chaque démo dit quoi
-cliquer, quoi pousser, et ce qui doit s'afficher dans l'onglet **Actions**.
+Dependabot, CodeQL), et rejoue les démos **D1 à D8** du replay : chaque démo montre quoi cliquer, quoi pousser, et
+ce qui doit s'afficher dans l'onglet **Actions**.
 
 | Démo | Titre | Ce que tu vois |
 |---|---|---|

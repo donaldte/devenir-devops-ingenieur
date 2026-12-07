@@ -12,7 +12,7 @@ Les conteneurs, de la première image à une application complète en production
 | 2 | [Docker Compose et Traefik : publier une application en HTTPS sur un vrai domaine](02-docker-compose-et-traefik) | TP 8 · 6 tickets |
 | 3 | [Atelier — Projet 2 : ton application en production sur ton sous-domaine](03-projet-2-application-en-production) | Projet · 9 étapes |
 
-Chaque séance a sa page : objectifs, cours (diapositives, support, déroulé de la séance), travaux pratiques et correction.
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction.
 
 ---
 

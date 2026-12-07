@@ -1,12 +1,12 @@
 name: "Une question sur le cours"
-description: Un passage du replay, une diapo, une ligne du déroulé que tu ne comprends pas.
+description: Un passage du replay ou du support que tu ne comprends pas.
 labels: ["question"]
 body:
   - type: input
     id: module
     attributes:
       label: La séance et le passage
-      placeholder: "Module 1, séance 6 (Réseau pour DevOps), diapo 12 ; ou : déroulé, bloc 1:10"
+      placeholder: "Module 1, séance 6 (Réseau pour DevOps), replay à 1:10, support page 4"
     validations:
       required: true
   - type: textarea

@@ -21,7 +21,7 @@ etape() { printf '\033[36m→ %s\033[0m\n' "$*"; }
 [ -n "$url" ] || erreur "usage : bash preparer.sh git@github.com:<ton-compte>/mboa-ci-demo.git [dossier]"
 command -v git > /dev/null || erreur "git n'est pas installé (sudo apt install git)"
 [ -n "$(git config --global user.name || true)" ] && [ -n "$(git config --global user.email || true)" ] ||
-	erreur "règle d'abord ton identité : git config --global user.name … et user.email … (cours 7)"
+	erreur "règle d'abord ton identité : git config --global user.name … et user.email … (module 3, séance 1)"
 [ ! -e "$dossier" ] || erreur "$dossier existe déjà : choisis un autre dossier (2e argument), ou mets-le de côté"
 
 # owner/dépôt, depuis git@github.com:owner/depot.git ou https://github.com/owner/depot(.git)
@@ -92,4 +92,4 @@ git push -q -u origin main
 git push -q origin demo/deja-dans-main demo/vieille-idee demo/livraison-gratuite demo/faille
 
 printf '\n\033[32mC'"'"'est poussé.\033[0m Suis la livraison : https://github.com/%s/actions\n' "$depot"
-printf 'Puis les réglages du déroulé (« Avant le cours »). Ton clone de travail : %s\n' "$dossier"
+printf 'Puis les réglages de LISEZMOI.md (partie 3). Ton clone de travail : %s\n' "$dossier"

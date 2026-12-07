@@ -45,13 +45,9 @@ flowchart LR
 | `50-site` | Nginx en reverse proxy devant la boutique, HTTPS Let's Encrypt, HTTP vers HTTPS, en-têtes de sécurité |
 | `90-deploiement-continu` | chaque push sur `main`, une fois testé par la CI, se déploie tout seul |
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 22 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 7 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (7 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Le projet
 

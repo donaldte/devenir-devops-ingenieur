@@ -15,13 +15,9 @@ Ton premier jour chez **Mboa Market**, une boutique en ligne de Douala et Montr�
 - donner une seule commande en `sudo`, sans donner les clés du serveur ;
 - tenir ton journal de bord dans un dépôt GitHub.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 26 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 29 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/demo.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (29 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

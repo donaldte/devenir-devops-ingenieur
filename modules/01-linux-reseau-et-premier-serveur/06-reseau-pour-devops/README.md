@@ -15,13 +15,9 @@ La boutique passe en ligne, pour de vrai. Tu suis une requête de bout en bout :
 - mettre Nginx en reverse proxy, obtenir un certificat Let's Encrypt, rediriger HTTP vers HTTPS ;
 - diagnostiquer avec `dig`, `curl`, `ss`, `openssl` et `tcpdump`.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 38 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 9 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (9 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

@@ -30,19 +30,15 @@ flowchart LR
     vm -. "vérifiée depuis Internet" .-> prod
 ```
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 18 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 18 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (18 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Le projet : 7 étapes, sur ton dépôt du projet 2
 
-Pas d'installateur ici : tu travailles sur **ton** dépôt `mboa-market` (le projet 2) et **ta** machine. Le
-[déroulé](cours/deroule.md) donne chaque étape, commande par commande. Si une étape coince, le fichier tel qu'il est
-à la fin de l'étape est dans [`etapes/`](etapes/) :
+Pas d'installateur ici : tu travailles sur **ton** dépôt `mboa-market` (le projet 2) et **ta** machine, en suivant
+le replay étape par étape. Si une étape coince, le fichier tel qu'il est à la fin de l'étape est dans
+[`etapes/`](etapes/) :
 
 | Fichier d'`etapes/` | Va dans ton dépôt |
 |---|---|

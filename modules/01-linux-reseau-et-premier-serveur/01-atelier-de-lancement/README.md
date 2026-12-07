@@ -3,7 +3,7 @@
 <sub>[Sommaire](../../../README.md#programme) › [Module 1 · Linux, réseau et ton premier serveur](../) › Séance 1 sur 7</sub>
 
 La séance d'ouverture : ton poste de travail, ton compte GitHub, et la machine de labo sur laquelle tu feras
-chaque TP. C'est un atelier, sans diapositives : pour le refaire chez toi, suis le guide
+chaque TP. C'est un atelier, sans support : pour le refaire chez toi, suis le guide
 [DEMARRER.md](../../../DEMARRER.md), qui reprend la mise en place étape par étape.
 
 ## Objectifs

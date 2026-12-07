@@ -15,13 +15,9 @@ Un atelier de quatre heures, ticket par ticket. La boutique en ligne arrive sur 
 - résoudre deux incidents de production (403, 502) en lisant les journaux ;
 - corriger l'outil de publication de l'équipe, et pousser le projet sur GitHub.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 40 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 25 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (25 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 

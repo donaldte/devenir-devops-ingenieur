@@ -45,12 +45,6 @@ mboa-jenkins/
 └── roles/jenkins/            defaults, tasks (+ certificat.yml), templates, handlers, molecule
 ```
 
-## Cours
-
-| Document | Description |
-|---|---|
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
-
 ## Le projet
 
 ### Le projet, en 7 étapes

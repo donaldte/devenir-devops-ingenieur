@@ -16,7 +16,7 @@ Les bases de tout le parcours : le terminal, les utilisateurs et les droits, les
 | 6 | [Réseau pour DevOps : IP, ports, DNS, HTTP et TLS](06-reseau-pour-devops) | TP 5 · 8 tickets |
 | 7 | [Atelier — Projet 1 : ton serveur durci et automatisé](07-projet-1-serveur-durci) | Projet · 10 étapes |
 
-Chaque séance a sa page : objectifs, cours (diapositives, support, déroulé de la séance), travaux pratiques et correction.
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction.
 
 ---
 

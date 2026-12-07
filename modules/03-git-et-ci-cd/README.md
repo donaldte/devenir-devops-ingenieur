@@ -12,7 +12,7 @@ Le travail en équipe avec Git (branches, rebase, conflits, pull requests, versi
 | 2 | [GitHub Actions : intégration et livraison continues](02-github-actions) | 8 démonstrations |
 | 3 | [Atelier — Projet 3 : chaque release se déploie toute seule](03-projet-3-chaque-release-se-deploie) | Projet · 7 étapes |
 
-Chaque séance a sa page : objectifs, cours (diapositives, support, déroulé de la séance), travaux pratiques et correction.
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction.
 
 ---
 

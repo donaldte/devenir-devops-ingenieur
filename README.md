@@ -23,8 +23,7 @@ Formation DevOps en français, de Linux au cloud : les cours, des travaux pratiq
 automatiquement sur ta propre machine, des projets d'entreprise, et toutes les corrections.
 
 Les séances sont enregistrées. Ce dépôt contient tout ce qu'il faut pour les suivre en replay et refaire
-chaque exercice : les diapositives, le support, le déroulé de chaque séance (ce qui a été dit et tapé), les
-TP prêts à installer et leurs corrections.
+chaque exercice : le support de chaque séance, les TP prêts à installer et leurs corrections.
 
 > **La formation est en cours.** Chaque module est publié ici après ses séances. Suis le dépôt (*Watch*)
 > pour être prévenu.
@@ -40,8 +39,6 @@ TP prêts à installer et leurs corrections.
   tourne réellement sur ta machine.
 - **Des corrections détaillées.** Ticket par ticket : les commandes, ce qu'elles affichent, et les erreurs
   les plus fréquentes.
-- **Des commandes expliquées.** Les déroulés détaillent chaque commande : l'outil, chaque option, chaque
-  symbole.
 
 ## Programme
 
@@ -124,8 +121,7 @@ flowchart TB
 | 2 | [Ansible avancé : rôles, Vault et tests](modules/04-automatiser-les-serveurs-avec-ansible/02-ansible-avance-roles-vault-et-tests) | Exercice et défi |
 | 3 | [Atelier — Projet 4 : ton serveur reconstruit en une commande](modules/04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande) | Projet · 7 étapes |
 
-Chaque séance a sa page : objectifs, cours (diapositives, support, déroulé de la séance), travaux pratiques et
-correction. Les séances des modules 5 à 11 sont listées sur la page de chaque module.
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 5 à 11 sont listées sur la page de chaque module.
 
 ## Projets
 
@@ -291,7 +287,7 @@ devenir-devops-ingenieur/
     │   ├── 01-atelier-de-lancement/
     │   ├── 02-metier-devops-et-linux/
     │   │   ├── README.md                la séance : objectifs, cours, TP, correction
-    │   │   ├── cours/                   diapos.pdf, support.pdf, déroulé de la séance
+    │   │   ├── cours/                   support.pdf : l'essentiel de la séance
     │   │   ├── tp01/                    le TP tel qu'il s'installe : tickets, fichiers, vérificateur
     │   │   └── correction/              la correction, ticket par ticket
     │   └── …
@@ -304,7 +300,7 @@ devenir-devops-ingenieur/
 <details>
 <summary><b>Je débute sous Linux. La formation est-elle accessible ?</b></summary>
 
-Oui. Le module 1 commence par le terminal. Les déroulés détaillent chaque commande, et le vérificateur
+Oui. Le module 1 commence par le terminal. Les corrections détaillent chaque commande, et le vérificateur
 indique, ticket par ticket, ce qui reste à faire.
 </details>
 
@@ -324,7 +320,7 @@ connecter en SSH à la machine Ubuntu, sur laquelle tout se déroule.
 </details>
 
 <details>
-<summary><b>Les cours mentionnent « centrale » et « formationdevops.xyz ».</b></summary>
+<summary><b>Les supports et les corrections mentionnent « centrale » et « formationdevops.xyz ».</b></summary>
 
 `centrale` était la machine du formateur, et chaque élève disposait de `prénom.formationdevops.xyz`. Chez
 toi, c'est ta machine et ton domaine : `sudo ./labo.sh preparer alice --domaine mondomaine.com`.
@@ -334,7 +330,7 @@ toi, c'est ta machine et ton domaine : `sudo ./labo.sh preparer alice --domaine 
 <summary><b>Je bloque sur un ticket.</b></summary>
 
 1. Lis l'indication sous le ticket dans `sudo labo-verifier`.
-2. Reprends le passage du replay et le déroulé de la séance (`cours/deroule.md`).
+2. Reprends le passage du replay et le support de la séance (`cours/support.pdf`).
 3. Consulte la correction de la séance.
 4. Si le problème persiste, [ouvre une issue](https://github.com/donaldte/devenir-devops-ingenieur/issues/new/choose).
 </details>
@@ -361,7 +357,7 @@ d'Ubuntu : ouvre une issue ou une pull request. [CONTRIBUTING.md](CONTRIBUTING.m
 ## Licence
 
 - Le **code** (scripts, TP, vérificateurs, fichiers des corrections) est sous licence [MIT](LICENSE).
-- Les **contenus pédagogiques** (diapositives, supports, déroulés, énoncés) sont sous licence
+- Les **contenus pédagogiques** (supports, énoncés, textes des corrections) sont sous licence
   [CC BY-NC-SA 4.0](LICENSE-CONTENU.md) : partage et adaptation autorisés avec attribution, sans usage
   commercial.
 

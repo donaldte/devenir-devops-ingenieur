@@ -15,13 +15,9 @@ Cinq personnes, un dépôt : comment ne pas se marcher dessus. Branches, rebase,
 - SSH avec GitHub : clé personnelle ou de déploiement, deux comptes, signature des commits ;
 - organiser une équipe sur GitHub : rôles, protection de `main`, CODEOWNERS, versions et releases.
 
-## Cours
+## Support de cours
 
-| Document | Description |
-|---|---|
-| [Diapositives](cours/diapos.pdf) | 31 pages, celles du replay |
-| [Support de cours](cours/support.pdf) | 11 pages : l'essentiel de la séance |
-| [Déroulé de la séance](cours/deroule.md) | chaque commande tapée en direct, expliquée, avec ce qu'elle affiche |
+[Le support de la séance](cours/support.pdf) (11 pages) : l'essentiel du cours, à garder à côté du replay.
 
 ## Travaux pratiques
 
