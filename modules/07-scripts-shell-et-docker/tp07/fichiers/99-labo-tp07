@@ -1,0 +1,36 @@
+#!/bin/sh
+# Les tickets du TP 7 à chaque connexion (posé par tp/tp07/installer.sh).
+[ -x /usr/local/lib/labo-tp07/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp07/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp07/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp07/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 7%b · Mboa Market en conteneurs\n' "$cyan" "$gras" "$fin"
+printf '  %b──────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-701|★  |① Docker sur ta VM durcie, pare-feu toujours actif
+OPS-702|★★ |② L'image de l'API en multi-étapes, deux fois plus légère
+OPS-703|★★ |L'API ne tourne pas en root
+OPS-704|★★ |Un healthcheck qui dit la vérité
+OPS-705|★★ |Les données survivent au conteneur
+OPS-706|★★ |Le pare-feu protège aussi les conteneurs
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier  : %bless /srv/mboamarket/tickets/tp07.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/tp07/api%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier tp07%b\n' "$gras" "$fin"

@@ -1,0 +1,463 @@
+#!/usr/bin/env bash
+# labo-verifier tp08 : vérifie le TP 8 (la boutique Mboa Market : réseaux, volumes, Compose).
+#   sudo labo-verifier tp08           le détail, ticket par ticket
+#   sudo labo-verifier tp08 --court   une ligne pour « tp.sh notes » : tp08 2/6 OPS-801=ok …
+#
+# Il ne change rien à la boutique : il lit l'état de Docker (conteneurs, réseaux, volumes), compte
+# des produits dans la base (un SELECT), et lit les fichiers de ~/tp08. Il ne construit ni ne lance
+# aucune image. OPS-802 et OPS-803 se font « à la main » : une fois validés, ils restent acquis
+# (dans /var/lib/labo-tp08/acquis), car on supprime la boutique à la main quand Compose la remplace.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp08" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp08
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 8 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+TP="$MAISON/tp08"
+BOUTIQUE="$TP/boutique"
+ACQUIS="$VAR/acquis"
+PROJET=boutique
+
+d() { timeout 20 docker "$@" 2> /dev/null; }
+docker_pret() {
+	if ! command -v docker > /dev/null; then
+		pourquoi="Docker n'est pas installé : fais d'abord OPS-701 du TP 7"
+		return 1
+	fi
+	if ! d info > /dev/null; then
+		pourquoi="Docker ne répond pas : sudo systemctl status docker"
+		return 1
+	fi
+}
+
+# L'identifiant du conteneur qui porte exactement ce nom (« db » seul pourrait aussi désigner le
+# début d'un identifiant : on filtre par nom).
+par_nom() { d ps -aq --no-trunc --filter "name=^$1\$" | head -n 1; }
+# Le conteneur d'un service de la boutique Compose.
+du_service() { d ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJET" --filter "label=com.docker.compose.service=$1" | head -n 1; }
+tourne() { [ -n "$1" ] && [ "$(d inspect -f '{{.State.Running}}' "$1")" = true ]; }
+sante() { d inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$1"; }
+image() { d inspect -f '{{.Config.Image}}' "$1"; }
+reseaux() { d inspect -f '{{range $nom, $r := .NetworkSettings.Networks}}{{$nom}} {{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' | sed 's/ $//'; }
+publies() { d port "$1" | sed 's/.*-> //' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
+variable() { d inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | grep -m1 "^$2=" | cut -d= -f2-; }
+montage() { # montage ID DESTINATION : « type nom » du montage sur DESTINATION
+	d inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}}{{"\n"}}{{end}}' "$1" | awk -v dest="$2" '$NF == dest { print $1, $2 }'
+}
+politique() { d inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$1"; }
+pas_encore() { # pas_encore ID NOM : faux tant que le conteneur démarre (healthcheck « starting »)
+	if [ "$(sante "$1")" = starting ]; then
+		pourquoi="$2 démarre encore (son healthcheck dit « starting ») : relance la vérification dans quelques secondes"
+		return 1
+	fi
+}
+# combien_avant ID MOMENT : le nombre de produits créés avant MOMENT, d'après la base elle-même.
+combien_avant() {
+	local utilisateur base
+	utilisateur=$(variable "$1" POSTGRES_USER)
+	utilisateur=${utilisateur:-postgres}
+	base=$(variable "$1" POSTGRES_DB)
+	base=${base:-$utilisateur}
+	d exec "$1" psql -U "$utilisateur" -d "$base" -Atc "SELECT count(*) FROM produits WHERE cree_le < '$2'::timestamptz"
+}
+mot_de_passe_ok() { # le mot de passe de la base (ID) n'est pas celui de l'exemple
+	local mdp fichier
+	mdp=$(variable "$1" POSTGRES_PASSWORD)
+	fichier=$(variable "$1" POSTGRES_PASSWORD_FILE)
+	[ -n "$fichier" ] && return 0
+	if [ "$mdp" = a-changer ] || [ "${#mdp}" -lt 12 ]; then
+		pourquoi="le mot de passe de la base est celui de l'exemple, ou trop court : la commande sed de db.env.exemple, puis recrée la base (avec un volume neuf : le mot de passe est fixé au premier démarrage)"
+		return 1
+	fi
+}
+db_env_ok() { # db.env existe, et personne d'autre que toi ne peut le lire
+	local droits
+	if [ ! -f "$BOUTIQUE/db.env" ]; then
+		pourquoi="$BOUTIQUE/db.env n'existe pas : cp db.env.exemple db.env && chmod 600 db.env, puis un vrai mot de passe"
+		return 1
+	fi
+	droits=$(stat -c %a "$BOUTIQUE/db.env")
+	if (((8#$droits & 8#077) != 0)); then
+		pourquoi="db.env (le mot de passe) est lisible par d'autres comptes (droits $droits) : chmod 600 db.env"
+		return 1
+	fi
+}
+
+# avec_acquis TICKET FONCTION : validé maintenant, on le note ; validé avant, il reste acquis.
+avec_acquis() {
+	local quand
+	if "$2"; then
+		mkdir -p "$ACQUIS"
+		[ -f "$ACQUIS/$1" ] || date '+%d/%m à %H:%M' > "$ACQUIS/$1"
+		return 0
+	fi
+	if [ -f "$ACQUIS/$1" ]; then
+		quand=$(cat "$ACQUIS/$1")
+		note="acquis le $quand"
+		return 0
+	fi
+	return 1
+}
+
+normaliser() { # minuscules, sans espaces ni guillemets, sans sudo ni point final
+	local v
+	v=$(printf '%s' "$1" | tr -d '[:space:]`"'"'" | tr '[:upper:]' '[:lower:]')
+	v=${v#sudo}
+	v=${v%.}
+	printf '%s' "$v"
+}
+
+# --------------------------------------------------------------- OPS-801
+ops801() {
+	local f="$TP/reponses.txt" i reponse attendu fausses=() vides=0
+	# Les réponses attendues, en empreintes : sha256 de « numéro:réponse normalisée ».
+	local empreintes=(
+		""
+		79a9b318d86f8f9996ffd574068371801685a90099a9f7f03ec25878932612de
+		20e6e01b91debc585d2b180a4f952a9fcc1628e91d55246bbe365d9844e419a7
+		0534916c8fb7e4a72c5500c1b762479dc2895f7c0ea100e9640c6df94930b393
+		256806238a0be4428f95231656a3df40aa320e3660e769ba1d06862697034e87
+		b43b15477e7ac4b14c625b4852af38b4f84a8e393be65c5f865145d730ecc56a
+		622b232dd05805c3e7f40abce1972264a6ffe0095aec39cc648df34bcc1e9d95
+	)
+	if [ ! -f "$f" ]; then
+		pourquoi="$f n'existe pas (bash tp.sh installer tp08 le remet)"
+		return 1
+	fi
+	for i in 1 2 3 4 5 6; do
+		# La dernière réponse non vide de la ligne « i= » (si l'élève en a écrit plusieurs).
+		reponse=$(grep "^[[:space:]]*${i}[[:space:]]*=" "$f" | cut -d= -f2- | sed '/^[[:space:]]*$/d' | tail -n 1)
+		reponse=$(normaliser "$reponse")
+		if [ -z "$reponse" ]; then
+			vides=$((vides + 1))
+			fausses+=("$i")
+			continue
+		fi
+		attendu=$(printf '%s:%s' "$i" "$reponse" | sha256sum | cut -d' ' -f1)
+		[ "$attendu" = "${empreintes[$i]}" ] || fausses+=("$i")
+	done
+	if [ "${#fausses[@]}" -gt 0 ]; then
+		if [ "$vides" -eq 6 ]; then
+			pourquoi="réponds dans ~/tp08/reponses.txt, après chaque = (exemple : 1=oui)"
+		else
+			pourquoi="$((6 - ${#fausses[@]}))/6 bonnes réponses ; à revoir : ${fausses[*]} (refais l'expérience, et lis ce qu'elle répond)"
+		fi
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-802
+verif802() {
+	docker_pret || return 1
+	local db api hote
+	if ! d network inspect boutique > /dev/null; then
+		pourquoi="le réseau boutique n'existe pas : sudo docker network create boutique"
+		return 1
+	fi
+	db=$(par_nom db)
+	if ! tourne "$db"; then
+		pourquoi="le conteneur db ne tourne pas : sudo docker run -d --name db --network boutique --env-file db.env postgres:18-alpine"
+		return 1
+	fi
+	if [ "$(image "$db")" != postgres:18-alpine ]; then
+		pourquoi="db doit tourner l'image postgres:18-alpine (il tourne $(image "$db"))"
+		return 1
+	fi
+	if [[ " $(reseaux "$db") " != *" boutique "* ]]; then
+		pourquoi="db n'est pas sur le réseau boutique (il est sur : $(reseaux "$db")) : --network boutique"
+		return 1
+	fi
+	if [ -n "$(publies "$db")" ]; then
+		pourquoi="db publie un port ($(publies "$db")) : entre conteneurs, pas de -p. Recrée db sans -p"
+		return 1
+	fi
+	mot_de_passe_ok "$db" || return 1
+	db_env_ok || return 1
+	api=$(par_nom api)
+	if ! tourne "$api"; then
+		pourquoi="le conteneur api ne tourne pas : sudo docker run -d --name api --network boutique --env-file db.env -e MBOA_DB_HOST=db mboa-api:2.0"
+		return 1
+	fi
+	if [ "$(image "$api")" != mboa-api:2.0 ]; then
+		pourquoi="api doit tourner l'image mboa-api:2.0 (sudo docker build -t mboa-api:2.0 api)"
+		return 1
+	fi
+	if [[ " $(reseaux "$api") " != *" boutique "* ]]; then
+		pourquoi="api n'est pas sur le réseau boutique : --network boutique"
+		return 1
+	fi
+	if [ -n "$(publies "$api")" ]; then
+		pourquoi="api publie un port ($(publies "$api")) : ce ticket se fait sans -p, on teste depuis un conteneur du réseau"
+		return 1
+	fi
+	hote=$(variable "$api" MBOA_DB_HOST)
+	if [[ $hote =~ ^[0-9.]+$ ]]; then
+		pourquoi="l'API cherche sa base par son adresse IP ($hote) : une IP change à chaque conteneur ; donne le nom : -e MBOA_DB_HOST=db"
+		return 1
+	fi
+	pas_encore "$api" api || return 1
+	if [ "$(sante "$api")" != healthy ]; then
+		pourquoi="api est « $(sante "$api") » : elle ne joint pas sa base. sudo docker logs api, et sudo docker run --rm --network boutique alpine:3.22 wget -qO- http://api:8000/sante"
+		return 1
+	fi
+}
+ops802() { avec_acquis OPS-802 verif802; }
+
+# --------------------------------------------------------------- OPS-803
+verif803() {
+	docker_pret || return 1
+	local db monte cree n
+	db=$(par_nom db)
+	if [ -z "$db" ]; then
+		pourquoi="le conteneur db (la boutique à la main) n'existe pas : commence par OPS-802"
+		return 1
+	fi
+	if ! tourne "$db"; then
+		pourquoi="db s'est arrêté : sudo docker logs db (depuis PostgreSQL 18, le volume se monte sur /var/lib/postgresql)"
+		return 1
+	fi
+	monte=$(montage "$db" /var/lib/postgresql)
+	if [ "$monte" != "volume pgdata" ]; then
+		if [ -n "$(montage "$db" /var/lib/postgresql/data)" ]; then
+			pourquoi="le volume est monté sur /var/lib/postgresql/data : depuis PostgreSQL 18, c'est /var/lib/postgresql"
+		else
+			pourquoi="db n'a pas le volume nommé pgdata sur /var/lib/postgresql : -v pgdata:/var/lib/postgresql (monté : ${monte:-un volume anonyme})"
+		fi
+		return 1
+	fi
+	cree=$(d inspect -f '{{.Created}}' "$db")
+	n=$(combien_avant "$db" "$cree")
+	if ! [[ $n =~ ^[0-9]+$ ]]; then
+		pourquoi="la base ne répond pas, ou n'a pas encore de table produits : sudo docker logs db"
+		return 1
+	fi
+	if [ "$n" -lt 1 ]; then
+		pourquoi="aucun produit n'est plus ancien que le conteneur db : ajoute un produit, puis arrête, supprime et recrée db avec le même volume (docker stop db, docker rm db, docker run … -v pgdata:/var/lib/postgresql …)"
+		return 1
+	fi
+}
+ops803() { avec_acquis OPS-803 verif803; }
+
+# --------------------------------------------------------------- OPS-804
+ops804() {
+	local service id reponse produits ports
+	if [ ! -f "$BOUTIQUE/compose.yaml" ]; then
+		pourquoi="$BOUTIQUE/compose.yaml n'existe pas (bash tp.sh installer tp08 remet le modèle)"
+		return 1
+	fi
+	docker_pret || return 1
+	for service in db api web; do
+		id=$(du_service "$service")
+		if [ -z "$id" ] && [ "$service" = db ]; then
+			pourquoi="la boutique Compose ne tourne pas : cd ~/tp08/boutique && sudo docker compose up -d --build"
+			return 1
+		fi
+		if [ -z "$id" ]; then
+			pourquoi="le service $service n'existe pas : écris-le dans compose.yaml (sur le modèle de db), puis sudo docker compose up -d --build"
+			return 1
+		fi
+		if ! tourne "$id"; then
+			pourquoi="le service $service ne tourne pas : sudo docker compose ps -a, puis sudo docker compose logs $service"
+			return 1
+		fi
+		case "$(politique "$id")" in
+		unless-stopped | always) ;;
+		*)
+			pourquoi="le service $service ne redémarre pas seul : restart: unless-stopped"
+			return 1
+			;;
+		esac
+	done
+	id=$(du_service db)
+	if [ "$(image "$id")" != postgres:18-alpine ]; then
+		pourquoi="db doit tourner l'image postgres:18-alpine"
+		return 1
+	fi
+	if [ "$(montage "$id" /var/lib/postgresql)" != "volume ${PROJET}_pgdata" ]; then
+		pourquoi="db n'a pas le volume pgdata sur /var/lib/postgresql (volumes: - pgdata:/var/lib/postgresql, et pgdata: en bas du fichier)"
+		return 1
+	fi
+	pas_encore "$id" db || return 1
+	if [ "$(sante "$id")" != healthy ]; then
+		pourquoi="db est « $(sante "$id") » : son healthcheck (pg_isready) doit passer. sudo docker compose logs db"
+		return 1
+	fi
+	id=$(du_service api)
+	if [ "$(image "$id")" != mboa-api:2.0 ]; then
+		pourquoi="api doit s'appeler mboa-api:2.0 : build: ./api et image: mboa-api:2.0"
+		return 1
+	fi
+	if [[ "$(d inspect -f '{{index .Config.Labels "com.docker.compose.depends_on"}}' "$id")" != *db:service_healthy* ]]; then
+		pourquoi="api doit attendre que db soit en bonne santé : depends_on: db: condition: service_healthy"
+		return 1
+	fi
+	pas_encore "$id" api || return 1
+	if [ "$(sante "$id")" != healthy ]; then
+		pourquoi="api est « $(sante "$id") » : elle ne joint pas sa base. sudo docker compose logs api (MBOA_DB_HOST: db ? env_file: db.env ?)"
+		return 1
+	fi
+	if [ -n "$(publies "$id")" ]; then
+		pourquoi="api publie un port ($(publies "$id")) : seul web est une porte d'entrée"
+		return 1
+	fi
+	id=$(du_service web)
+	if [[ "$(image "$id")" != nginx:* ]]; then
+		pourquoi="web doit tourner nginx (image: nginx:1.30-alpine)"
+		return 1
+	fi
+	if [[ "$(d inspect -f '{{index .Config.Labels "com.docker.compose.depends_on"}}' "$id")" != *api:service_healthy* ]]; then
+		pourquoi="web doit attendre que api soit en bonne santé : depends_on: api: condition: service_healthy"
+		return 1
+	fi
+	ports=$(publies "$id")
+	if [ "$ports" != "127.0.0.1:8082" ]; then
+		pourquoi="web doit publier son port 80 sur 127.0.0.1:8082 seulement (il publie : ${ports:-rien}) : ports: - \"127.0.0.1:8082:80\""
+		return 1
+	fi
+	reponse=$(curl -s -m 5 http://127.0.0.1:8082/sante)
+	if [[ $reponse != *'"etat":"ok"'* ]]; then
+		pourquoi="http://127.0.0.1:8082/sante ne répond pas « ok » à travers nginx (réponse : ${reponse:-rien}) : sudo docker compose logs web"
+		return 1
+	fi
+	produits=$(curl -s -m 5 http://127.0.0.1:8082/produits | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2> /dev/null)
+	if ! [[ $produits =~ ^[0-9]+$ ]] || [ "$produits" -lt 1 ]; then
+		pourquoi="la boutique n'a aucun produit : init.sql est-il monté dans db ?"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-805
+ops805() {
+	docker_pret || return 1
+	local web api db autre interne
+	web=$(du_service web)
+	api=$(du_service api)
+	db=$(du_service db)
+	if [ -z "$web" ] || [ -z "$api" ] || [ -z "$db" ]; then
+		pourquoi="la boutique Compose n'a pas ses trois services : commence par OPS-804"
+		return 1
+	fi
+	if [ "$(reseaux "$web")" != "${PROJET}_front" ]; then
+		pourquoi="web doit être sur le réseau front seulement (il est sur : $(reseaux "$web"))"
+		return 1
+	fi
+	if [ "$(reseaux "$db")" != "${PROJET}_back" ]; then
+		pourquoi="db doit être sur le réseau back seulement (il est sur : $(reseaux "$db"))"
+		return 1
+	fi
+	if [ "$(reseaux "$api")" != "${PROJET}_back ${PROJET}_front" ]; then
+		pourquoi="api doit être sur les deux réseaux, front et back (elle est sur : $(reseaux "$api"))"
+		return 1
+	fi
+	interne=$(d network inspect -f '{{.Internal}}' "${PROJET}_back")
+	if [ "$interne" != true ]; then
+		pourquoi="le réseau back doit être interne (internal: true) : la base n'a rien à faire sur Internet"
+		return 1
+	fi
+	for autre in $(d ps -q --filter "label=com.docker.compose.project=$PROJET"); do
+		[ "$autre" = "${web:0:12}" ] && continue
+		if [ -n "$(publies "$autre")" ]; then
+			pourquoi="$(d inspect -f '{{.Name}}' "$autre" | tr -d /) publie un port ($(publies "$autre")) : seul web publie"
+			return 1
+		fi
+	done
+}
+
+# --------------------------------------------------------------- OPS-806
+ops806() {
+	local sauvegarde avant=() volume quand db n
+	if [ -d "$TP/sauvegardes" ]; then
+		while IFS= read -r -d '' sauvegarde; do
+			grep -q 'PostgreSQL database dump' "$sauvegarde" && grep -q produits "$sauvegarde" && avant+=("$sauvegarde")
+		done < <(find "$TP/sauvegardes" -maxdepth 1 -type f -name '*.sql' -size +0 -print0)
+	fi
+	if [ "${#avant[@]}" -eq 0 ]; then
+		pourquoi="aucune sauvegarde dans ~/tp08/sauvegardes : sudo docker compose exec -T db pg_dump -U mboa -d boutique --clean --if-exists > ~/tp08/sauvegardes/boutique.sql"
+		return 1
+	fi
+	docker_pret || return 1
+	db=$(du_service db)
+	if ! tourne "$db"; then
+		pourquoi="le service db de la boutique Compose ne tourne pas : commence par OPS-804"
+		return 1
+	fi
+	volume=$(d volume inspect -f '{{.CreatedAt}}' "${PROJET}_pgdata")
+	quand=$(date -d "$volume" +%s 2> /dev/null)
+	if [ -z "$quand" ]; then
+		pourquoi="le volume ${PROJET}_pgdata n'existe pas : commence par OPS-804"
+		return 1
+	fi
+	for sauvegarde in "${avant[@]}"; do
+		if [ "$(stat -c %Y "$sauvegarde")" -lt "$quand" ]; then
+			n=$(combien_avant "$db" "$volume")
+			if ! [[ $n =~ ^[0-9]+$ ]]; then
+				pourquoi="la base ne répond pas : sudo docker compose logs db"
+				return 1
+			fi
+			if [ "$n" -lt 1 ]; then
+				pourquoi="le volume a été recréé, mais la base n'a aucun produit plus ancien que lui : restaure ta sauvegarde (sudo docker compose exec -T db psql -U mboa -d boutique < ta-sauvegarde.sql)"
+				return 1
+			fi
+			return 0
+		fi
+	done
+	pourquoi="ta sauvegarde est plus récente que le volume : l'exercice d'incendie, c'est sauvegarder, docker compose down -v, up -d, puis restaurer"
+	return 1
+}
+
+TICKETS=(
+	"OPS-801|★  |Deux conteneurs qui s'appellent par leur nom"
+	"OPS-802|★★ |À la main : l'API appelle sa base par son nom"
+	"OPS-803|★★ |À la main : les données survivent au conteneur"
+	"OPS-804|★★ |La boutique en un fichier : Compose"
+	"OPS-805|★★ |Chacun son réseau : front et back"
+	"OPS-806|★★★|Sauvegarder, tout casser, restaurer"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	note=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre${note:+  ${gris}($note)${fin}}")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp08 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 8 · La boutique Mboa Market : réseaux, volumes, Compose%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp08.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

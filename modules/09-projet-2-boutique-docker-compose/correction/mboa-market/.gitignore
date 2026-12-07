@@ -1,0 +1,11 @@
+# Les secrets : jamais dans Git.
+.env
+# Les sauvegardes : toutes les données de la boutique. Elles vivent sur la machine, pas sur GitHub.
+*.sql.gz
+*.sql
+sauvegardes/
+# … sauf init.sql, qui crée la table : lui, il faut le pousser (le ! fait une exception).
+!db/init.sql
+# Python
+__pycache__/
+*.pyc

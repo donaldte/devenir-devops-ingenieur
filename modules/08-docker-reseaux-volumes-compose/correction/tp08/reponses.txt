@@ -1,0 +1,8 @@
+# OPS-801 · Deux conteneurs qui s'appellent par leur nom : une réponse après chaque =  (exemple : 1=oui)
+# Les questions : less /srv/mboamarket/tickets/tp08.md
+1=non
+2=oui
+3=127.0.0.11
+4=non
+5=docker network connect labo cinq
+6=non

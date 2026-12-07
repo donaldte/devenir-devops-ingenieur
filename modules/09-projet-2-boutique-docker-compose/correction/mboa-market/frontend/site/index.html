@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mboa Market</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="entete">
+    <div class="marque">
+      <span class="logo" aria-hidden="true">M</span>
+      <div>
+        <p class="nom-boutique">Mboa Market</p>
+        <p class="slogan">Le marché du quartier, en ligne</p>
+      </div>
+    </div>
+    <p class="visites" id="visites">…</p>
+  </header>
+
+  <main class="page">
+    <section class="rayon" aria-labelledby="titre-produits">
+      <div class="rayon-entete">
+        <h1 id="titre-produits">Nos produits</h1>
+        <button type="button" class="discret" id="recharger">Recharger</button>
+      </div>
+      <p class="source" id="source">Chargement…</p>
+      <ul class="produits" id="produits" aria-live="polite"></ul>
+    </section>
+
+    <aside class="ajout" aria-labelledby="titre-ajout">
+      <h2 id="titre-ajout">Ajouter un produit</h2>
+      <p class="note">C'est l'équipe qui s'en charge. La boutique est sur Internet : tout le monde
+        peut la lire, mais pour écrire, l'API demande son jeton.</p>
+      <p class="note">Depuis le serveur : <code>POST /api/produits</code>, avec l'en-tête
+        <code>Authorization: Bearer …</code></p>
+    </aside>
+  </main>
+
+  <footer class="etat">
+    <ul class="voyants" id="voyants" aria-label="État des services"></ul>
+    <p class="pied">Traefik → frontend (cette page) · Traefik → backend (/api) → PostgreSQL et Redis</p>
+  </footer>
+</body>
+</html>

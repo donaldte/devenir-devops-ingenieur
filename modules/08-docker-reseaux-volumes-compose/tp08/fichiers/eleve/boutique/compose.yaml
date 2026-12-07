@@ -1,0 +1,38 @@
+# La boutique Mboa Market en un fichier : nginx → l'API → PostgreSQL.
+#   sudo docker compose up -d --build    construit l'API, crée les réseaux et le volume, lance tout
+#   sudo docker compose ps               l'état des services
+#   sudo docker compose logs -f api      les journaux d'un service
+#   sudo docker compose down             arrête et supprime les conteneurs et les réseaux (le volume reste)
+#
+# Le service db est complet : lis-le ligne par ligne, c'est ton modèle.
+# À FAIRE (OPS-804) : écris les services api et web, là où c'est indiqué.
+# À FAIRE (OPS-805) : deux réseaux, front et back (internal: true), et range chaque service.
+name: boutique
+
+services:
+  db:
+    image: postgres:18-alpine
+    env_file: db.env                   # les identifiants : le même fichier qu'à la main
+    volumes:
+      - pgdata:/var/lib/postgresql     # les données, dans le volume nommé (déclaré en bas)
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro   # lancé au premier démarrage seulement
+    healthcheck:                       # « healthy » quand la base accepte les connexions en TCP
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mboa", "-d", "boutique"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # api : l'API, construite depuis le dossier ./api (build), et nommée mboa-api:2.0 (image).
+  #   - elle lit db.env, comme db (env_file) ;
+  #   - elle cherche sa base à l'adresse « db » : MBOA_DB_HOST: db (environment) ;
+  #   - elle démarre quand db est en bonne santé (depends_on, condition: service_healthy) ;
+  #   - elle redémarre seule, et ne publie AUCUN port.
+
+  # web : nginx:1.30-alpine, la seule porte d'entrée de la boutique.
+  #   - il publie son port 80 sur 127.0.0.1:8082, et nulle part ailleurs (ports) ;
+  #   - sa configuration : ./web/default.conf, en lecture seule, sur /etc/nginx/conf.d/default.conf ;
+  #   - il démarre quand api est en bonne santé, et redémarre seul.
+
+volumes:
+  pgdata:

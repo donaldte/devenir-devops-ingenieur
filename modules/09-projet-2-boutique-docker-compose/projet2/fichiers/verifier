@@ -1,0 +1,724 @@
+#!/usr/bin/env bash
+# labo-verifier projet2 : vérifie le projet 2 (Mboa Market, la boutique complète en Docker Compose, sur GitHub).
+#   sudo labo-verifier projet2           le détail, étape par étape
+#   sudo labo-verifier projet2 --court   une ligne pour « tp.sh notes » : projet2 4/9 P2-01=ok …
+#
+# Il ne change rien : il lit le dépôt de l'élève (~/mboa-market) et l'état de Docker, regarde le
+# dossier des sauvegardes, interroge la boutique par Traefik (en HTTPS, sur la VM), et demande à GitHub,
+# sans compte (le dépôt est public), sa branche main. Il ne construit ni ne lance aucune
+# image, et n'affiche jamais un mot de passe. L'exercice d'incendie (P2-07), une fois réussi, reste
+# acquis (dans /var/lib/labo-projet2/acquis).
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GIT_TERMINAL_PROMPT=0
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier projet2" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-projet2
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le projet 2 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+DEPOT="$MAISON/mboa-market"
+ACQUIS="$VAR/acquis"
+PROJET=mboa-market
+API_GITHUB="${LABO_API_GITHUB:-https://api.github.com}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# --------------------------------------------------------------- outils
+g() { git -c safe.directory='*' -C "$DEPOT" "$@" 2> /dev/null; }
+d() { timeout 20 docker "$@" 2> /dev/null; }
+docker_pret() {
+	if ! command -v docker > /dev/null; then
+		pourquoi="Docker n'est pas installé : fais d'abord OPS-701 du TP 7"
+		return 1
+	fi
+	if ! d info > /dev/null; then
+		pourquoi="Docker ne répond pas : sudo systemctl status docker"
+		return 1
+	fi
+}
+# Le conteneur d'un service du projet (le premier, s'il y en a plusieurs).
+du_service() { d ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJET" --filter "label=com.docker.compose.service=$1" | head -n 1; }
+tourne() { [ -n "$1" ] && [ "$(d inspect -f '{{.State.Running}}' "$1")" = true ]; }
+sante() { d inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$1"; }
+image() { d inspect -f '{{.Config.Image}}' "$1"; }
+reseaux() { d inspect -f '{{range $nom, $r := .NetworkSettings.Networks}}{{$nom}} {{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' | sed 's/ $//'; }
+publies() { d port "$1" | sed 's/.*-> //' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
+variable() { d inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | grep -m1 "^$2=" | cut -d= -f2-; }
+etiquette() { d inspect -f "{{index .Config.Labels \"$2\"}}" "$1"; }
+montage() { # montage ID DESTINATION : « type nom-ou-source » du montage sur DESTINATION
+	d inspect -f '{{range .Mounts}}{{.Type}} {{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}} {{.Destination}}{{"\n"}}{{end}}' "$1" |
+		awk -v dest="$2" '$NF == dest { print $1, $2 }'
+}
+politique() { d inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$1"; }
+# lire_env NOM : la valeur dans ~/mboa-market/.env (la dernière ligne NOM=…), sans guillemets. Jamais affichée.
+lire_env() {
+	local v
+	v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$DEPOT/.env" 2> /dev/null | tail -n 1)
+	v=${v%$'\r'}
+	v=${v#\"}
+	v=${v%\"}
+	v=${v#\'}
+	v=${v%\'}
+	printf '%s' "$v"
+}
+
+DOMAINE_BOUTIQUE=$(lire_env DOMAINE)
+
+# service_pret NOM : le conteneur du service existe, tourne, et son healthcheck dit « healthy ».
+# Il laisse son identifiant dans $id.
+service_pret() {
+	id=$(du_service "$1")
+	if [ -z "$id" ]; then
+		pourquoi="le service $1 n'existe pas encore : écris-le dans compose.yaml, puis sudo docker compose up -d --build"
+		return 1
+	fi
+	if ! tourne "$id"; then
+		pourquoi="le service $1 ne tourne pas : sudo docker compose ps -a, puis sudo docker compose logs $1"
+		return 1
+	fi
+	case "$(politique "$id")" in
+	unless-stopped | always) ;;
+	*)
+		pourquoi="le service $1 ne redémarre pas seul : restart: unless-stopped"
+		return 1
+		;;
+	esac
+	case "$(sante "$id")" in
+	healthy) ;;
+	starting)
+		pourquoi="$1 démarre encore (son healthcheck dit « starting ») : relance la vérification dans quelques secondes"
+		return 1
+		;;
+	"")
+		pourquoi="$1 n'a pas de healthcheck : sans lui, ni Compose ni Traefik ne savent s'il marche (voir le support)"
+		return 1
+		;;
+	*)
+		pourquoi="$1 est « $(sante "$id") » : sudo docker compose logs $1"
+		return 1
+		;;
+	esac
+}
+# seul_reseau ID NOM ATTENDU : le conteneur est exactement sur ces réseaux (« back », « front », ou « back front »).
+seul_reseau() {
+	local attendu="" r
+	for r in $3; do attendu+="${PROJET}_$r "; done
+	attendu=${attendu% }
+	if [ "$(reseaux "$1")" != "$attendu" ]; then
+		pourquoi="$2 doit être sur le réseau $3 seulement (il est sur : $(reseaux "$1")) : networks: [${3// /, }]"
+		return 1
+	fi
+}
+sans_port() {
+	if [ -n "$(publies "$1")" ]; then
+		pourquoi="$2 publie un port ($(publies "$1")) : seul Traefik est une porte ; enlève ports: de $2"
+		return 1
+	fi
+}
+# combien_avant ID MOMENT : le nombre de produits créés avant MOMENT, d'après la base elle-même.
+combien_avant() {
+	local utilisateur base
+	utilisateur=$(variable "$1" POSTGRES_USER)
+	utilisateur=${utilisateur:-postgres}
+	base=$(variable "$1" POSTGRES_DB)
+	base=${base:-$utilisateur}
+	d exec "$1" psql -U "$utilisateur" -d "$base" -Atc "SELECT count(*) FROM produits WHERE cree_le < '$2'::timestamptz"
+}
+# avec_acquis TICKET FONCTION : réussi maintenant, on le note ; réussi avant, il reste acquis.
+avec_acquis() {
+	if "$2"; then
+		mkdir -p "$ACQUIS"
+		[ -f "$ACQUIS/$1" ] || date '+%d/%m à %H:%M' > "$ACQUIS/$1"
+		return 0
+	fi
+	if [ -f "$ACQUIS/$1" ]; then
+		note="acquis le $(cat "$ACQUIS/$1")"
+		return 0
+	fi
+	return 1
+}
+
+# Le dépôt sur GitHub, d'après « origin » : git@github.com:compte/depot.git, ou https://github.com/compte/depot
+ORIGINE=$(g config --get remote.origin.url)
+PROPRIO=""
+NOM_DEPOT=""
+if [[ $ORIGINE =~ ^(git@github\.com:|ssh://git@github\.com/|https://github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/?$ ]]; then
+	PROPRIO=${BASH_REMATCH[2]}
+	NOM_DEPOT=${BASH_REMATCH[3]%.git}
+fi
+HEAD_LOCAL=$(g rev-parse -q --verify HEAD)
+
+# github CHEMIN FICHIER : une question à l'API de GitHub ; le code HTTP sur la sortie, la réponse dans FICHIER.
+github() {
+	local code
+	code=$(curl -sS --max-time 15 -o "$2" -w '%{http_code}' -H 'Accept: application/vnd.github+json' \
+		-H 'User-Agent: labo-verifier' "$API_GITHUB$1" 2> "$tmp/curl")
+	printf '%s' "${code:-000}"
+}
+limite_ou_panne() { # limite_ou_panne CODE : le message quand GitHub ne répond pas comme prévu
+	case "$1" in
+	000) pourquoi="GitHub ne répond pas ($(head -c 120 "$tmp/curl")) : réessaie dans quelques minutes" ;;
+	403 | 429) pourquoi="GitHub limite les questions sans compte (60 par heure et par adresse) : réessaie dans quelques minutes" ;;
+	*) pourquoi="GitHub répond $1 : réessaie dans quelques minutes" ;;
+	esac
+}
+json() { python3 -c "import json, sys; d = json.load(open(sys.argv[1])); print($2)" "$1" 2> /dev/null; }
+
+# --------------------------------------------------------------- P2-01
+verifier_01() {
+	local droits nom valeur secrets=()
+	if [ ! -d "$DEPOT" ]; then
+		pourquoi="$DEPOT n'existe pas (bash tp.sh installer projet2 le remet)"
+		return 1
+	fi
+	if [ ! -d "$DEPOT/.git" ]; then
+		pourquoi="le dossier mboa-market n'est pas encore un dépôt Git : cd ~/mboa-market && git init -b main"
+		return 1
+	fi
+	if g ls-files --error-unmatch .env > /dev/null; then
+		pourquoi=".env est dans Git : git rm --cached .env && git commit, puis change les mots de passe et le jeton (voir le support)"
+		return 1
+	fi
+	if [ ! -f "$DEPOT/.gitignore" ]; then
+		pourquoi="pas de .gitignore : écris-le AVANT de créer .env (une ligne .env, au moins)"
+		return 1
+	fi
+	if ! g check-ignore -q .env; then
+		pourquoi=".gitignore ne cache pas .env : ajoute la ligne .env"
+		return 1
+	fi
+	if g check-ignore -q db/init.sql; then
+		pourquoi="ton .gitignore cache aussi db/init.sql (à cause de *.sql) : ajoute la ligne !db/init.sql, sinon il manquera sur GitHub"
+		return 1
+	fi
+	if [ -z "$HEAD_LOCAL" ]; then
+		pourquoi="aucun commit encore : git add . && git commit -m \"Le point de départ\""
+		return 1
+	fi
+	if [ "$(g symbolic-ref --short HEAD)" != main ]; then
+		pourquoi="ta branche s'appelle « $(g symbolic-ref --short HEAD) » : git branch -m main"
+		return 1
+	fi
+	if [ ! -f "$DEPOT/.env" ]; then
+		pourquoi="pas de .env : cp .env.exemple .env && chmod 600 .env, puis les trois commandes sed d'.env.exemple"
+		return 1
+	fi
+	if [ "$(stat -c %U "$DEPOT/.env")" != "$ELEVE" ]; then
+		pourquoi=".env appartient à $(stat -c %U "$DEPOT/.env"), pas à toi : crée-le sans sudo (sudo chown $ELEVE: .env)"
+		return 1
+	fi
+	droits=$(stat -c %a "$DEPOT/.env")
+	if (((8#$droits & 8#077) != 0)); then
+		pourquoi=".env (les mots de passe) est lisible par d'autres comptes (droits $droits) : chmod 600 .env"
+		return 1
+	fi
+	# Les valeurs ne sortent jamais d'ici : comparées, comptées, jamais affichées.
+	for nom in POSTGRES_PASSWORD REDIS_PASSWORD MBOA_JETON; do
+		valeur=$(lire_env "$nom")
+		if [ -z "$valeur" ]; then
+			pourquoi="il n'y a pas de $nom dans .env : recopie sa ligne d'.env.exemple (grep $nom .env.exemple), puis sa commande sed"
+			return 1
+		fi
+		if [ "$valeur" = a-changer ] || [ "${#valeur}" -lt 16 ]; then
+			pourquoi="$nom est celui de l'exemple, ou trop court (16 caractères au moins) : la commande sed d'.env.exemple"
+			return 1
+		fi
+		secrets+=("$valeur")
+	done
+	if [ "$(printf '%s\n' "${secrets[@]}" | sort -u | wc -l)" -ne 3 ]; then
+		pourquoi="trois secrets, trois valeurs : POSTGRES_PASSWORD, REDIS_PASSWORD et MBOA_JETON doivent être différents"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- P2-02
+verifier_02() {
+	local id monte
+	if [ ! -f "$DEPOT/compose.yaml" ]; then
+		pourquoi="$DEPOT/compose.yaml n'existe pas (bash tp.sh installer projet2 remet le modèle)"
+		return 1
+	fi
+	docker_pret || return 1
+	service_pret db || return 1
+	if [ "$(image "$id")" != postgres:18-alpine ]; then
+		pourquoi="db doit tourner l'image postgres:18-alpine (il tourne $(image "$id"))"
+		return 1
+	fi
+	monte=$(montage "$id" /var/lib/postgresql)
+	if [ "$monte" != "volume ${PROJET}_pgdata" ]; then
+		if [ -n "$(montage "$id" /var/lib/postgresql/data)" ]; then
+			pourquoi="le volume de db est monté sur /var/lib/postgresql/data : depuis PostgreSQL 18, c'est /var/lib/postgresql"
+		else
+			pourquoi="db n'a pas le volume nommé pgdata sur /var/lib/postgresql : volumes: - pgdata:/var/lib/postgresql (et pgdata: en bas du fichier)"
+		fi
+		return 1
+	fi
+	seul_reseau "$id" db back || return 1
+	sans_port "$id" db || return 1
+	service_pret redis || return 1
+	if [[ "$(image "$id")" != redis:8* ]]; then
+		pourquoi="redis doit tourner une image redis:8… (image: redis:8.10-alpine ; il tourne $(image "$id"))"
+		return 1
+	fi
+	if [ "$(montage "$id" /data)" != "volume ${PROJET}_redisdata" ]; then
+		pourquoi="redis n'a pas le volume nommé redisdata sur /data : volumes: - redisdata:/data (et redisdata: en bas)"
+		return 1
+	fi
+	seul_reseau "$id" redis back || return 1
+	sans_port "$id" redis || return 1
+	if [[ "$(d exec "$id" env -u REDISCLI_AUTH redis-cli ping)" != *NOAUTH* ]]; then
+		pourquoi="Redis répond sans mot de passe : --requirepass et \${REDIS_PASSWORD} dans le command: de redis"
+		return 1
+	fi
+	if [ "$(d network inspect -f '{{.Internal}}' "${PROJET}_back")" != true ]; then
+		pourquoi="le réseau back doit être interne (internal: true) : la base et Redis n'ont rien à faire sur Internet"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- P2-03
+verifier_03() {
+	local utilisateur attend reponse jeton
+	docker_pret || return 1
+	service_pret backend || return 1
+	if [ "$(image "$id")" != mboa-api:3.0 ]; then
+		pourquoi="backend doit s'appeler mboa-api:3.0 : build: ./backend et image: mboa-api:3.0"
+		return 1
+	fi
+	utilisateur=$(d inspect -f '{{.Config.User}}' "$id")
+	if [ -z "$utilisateur" ] || [ "$utilisateur" = root ] || [ "${utilisateur%%:*}" = 0 ]; then
+		pourquoi="l'API tourne en root : USER mboa dans backend/Dockerfile (un compte sans droits, uid 10001)"
+		return 1
+	fi
+	seul_reseau "$id" backend "back front" || return 1
+	sans_port "$id" backend || return 1
+	attend=$(etiquette "$id" com.docker.compose.depends_on)
+	if [[ $attend != *db:service_healthy* ]] || [[ $attend != *redis:service_healthy* ]]; then
+		pourquoi="backend doit attendre que db ET redis soient en bonne santé : depends_on, avec condition: service_healthy pour les deux"
+		return 1
+	fi
+	reponse=$(d exec "$id" python3 -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen("http://127.0.0.1:8000/sante", timeout=5).read().decode())')
+	if [[ $reponse != *'"base":"ok"'* ]]; then
+		pourquoi="l'API ne joint pas sa base : MBOA_DB_HOST: db et les trois POSTGRES_… dans environment: de backend (sudo docker compose logs backend)"
+		return 1
+	fi
+	if [[ $reponse != *'"cache":"ok"'* ]]; then
+		pourquoi="l'API ne joint pas Redis (cache : ko) : MBOA_REDIS_HOST: redis et REDIS_PASSWORD dans environment: de backend"
+		return 1
+	fi
+	jeton=$(lire_env MBOA_JETON)
+	if [ -z "$jeton" ] || ! d inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -qxF "MBOA_JETON=$jeton"; then
+		pourquoi="l'API n'a pas le jeton de .env (sans lui, personne ne peut ajouter de produit) : MBOA_JETON dans environment: de backend, puis sudo docker compose up -d"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- P2-04
+verifier_04() {
+	docker_pret || return 1
+	service_pret frontend || return 1
+	if [ "$(image "$id")" != mboa-frontend:1.0 ]; then
+		pourquoi="frontend doit s'appeler mboa-frontend:1.0 : build: ./frontend et image: mboa-frontend:1.0"
+		return 1
+	fi
+	seul_reseau "$id" frontend front || return 1
+	sans_port "$id" frontend || return 1
+	if [[ "$(d exec "$id" wget -qO- http://127.0.0.1/)" != *"Mboa Market"* ]]; then
+		pourquoi="le site ne sert pas la page de la boutique : COPY site/ /usr/share/nginx/html/ dans frontend/Dockerfile"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- P2-05
+# boutique CHEMIN [curl…] : une requête HTTPS à la boutique, sur la VM elle-même (--resolve), sans
+# vérifier le certificat (-k) : la route d'abord ; le certificat, à la fin.
+boutique() {
+	local chemin=$1
+	shift
+	curl -sk -m 8 --noproxy '*' --resolve "$DOMAINE_BOUTIQUE:443:127.0.0.1" "$@" "https://$DOMAINE_BOUTIQUE$chemin"
+}
+verifier_05() {
+	local traefik ports port adresses autre service socket reponse cache code ip_nom emetteur verif
+	docker_pret || return 1
+	id=$(du_service traefik)
+	if { [ -z "$id" ] || ! tourne "$id"; } && ss -ltnpH '( sport = :80 or sport = :443 )' 2> /dev/null | grep -q '"nginx"'; then
+		pourquoi="nginx (le projet 1) tient encore le port 80 ou 443 : sudo systemctl disable --now nginx, puis sudo docker compose up -d"
+		return 1
+	fi
+	service_pret traefik || return 1
+	traefik=$id
+	if [[ "$(image "$traefik")" != traefik:v3* ]]; then
+		pourquoi="traefik doit tourner une image traefik:v3… (image: traefik:v3.7)"
+		return 1
+	fi
+	seul_reseau "$traefik" traefik front || return 1
+	ports=$(publies "$traefik")
+	for port in 80 443; do
+		adresses=$(tr ' ' '\n' <<< "$ports" | sed -n "s/:$port\$//p" | tr '\n' ' ' | sed 's/ $//')
+		if [ -z "$adresses" ]; then
+			pourquoi="Traefik doit publier les ports 80 et 443 (il publie : ${ports:-rien}) : ports: - \"0.0.0.0:80:80\" et - \"0.0.0.0:443:443\""
+			return 1
+		fi
+		# 127.0.0.1 seulement : le daemon.json du TP 7, quand on n'écrit pas l'adresse.
+		if ! tr ' ' '\n' <<< "$adresses" | grep -Eqv '^(127\.|\[::1\]$)'; then
+			pourquoi="Traefik publie $port sur $adresses seulement : ni Internet ni Let's Encrypt ne le joignent (le daemon.json du TP 7 dit 127.0.0.1 par défaut) ; écris l'adresse exprès : - \"0.0.0.0:$port:$port\""
+			return 1
+		fi
+	done
+	for port in $ports; do
+		case "$port" in
+		*:80 | *:443 | 127.0.0.1:*) ;;
+		*)
+			pourquoi="Traefik publie $port pour tout Internet : seuls 80 et 443 sont publics ; le tableau de bord reste sur 127.0.0.1"
+			return 1
+			;;
+		esac
+	done
+	for autre in $(d ps -q --no-trunc --filter "label=com.docker.compose.project=$PROJET"); do
+		[ "$autre" = "$traefik" ] && continue
+		service=$(etiquette "$autre" com.docker.compose.service)
+		sans_port "$autre" "$service" || return 1
+		case "$service" in
+		db | redis | sauvegarde)
+			if [ "$(etiquette "$autre" traefik.enable)" = true ]; then
+				pourquoi="$service a traefik.enable=true : Traefik ne sert que le site et l'API ; enlève ses labels"
+				return 1
+			fi
+			;;
+		esac
+	done
+	socket=$(d inspect -f '{{range .Mounts}}{{if eq .Destination "/var/run/docker.sock"}}{{.RW}}{{end}}{{end}}' "$traefik")
+	if [ -z "$socket" ]; then
+		pourquoi="Traefik ne voit pas Docker : volumes: - /var/run/docker.sock:/var/run/docker.sock:ro"
+		return 1
+	fi
+	if [ "$socket" != false ]; then
+		pourquoi="le socket Docker est monté en écriture : ajoute :ro (/var/run/docker.sock:/var/run/docker.sock:ro)"
+		return 1
+	fi
+	if ! d inspect -f '{{range .Args}}{{println .}}{{end}}{{range .Config.Cmd}}{{println .}}{{end}}' "$traefik" | grep -qix -- '--providers.docker.exposedbydefault=false'; then
+		pourquoi="Traefik publie tous les conteneurs par défaut : --providers.docker.exposedbydefault=false"
+		return 1
+	fi
+	if [ -z "$DOMAINE_BOUTIQUE" ] || [[ $DOMAINE_BOUTIQUE == *TON-PRENOM* ]]; then
+		pourquoi="DOMAINE n'est pas réglé dans .env : sed -i \"s/TON-PRENOM/$ELEVE/\" .env, puis sudo docker compose up -d"
+		return 1
+	fi
+	if ! d inspect -f '{{range $cle, $valeur := .Config.Labels}}{{println $valeur}}{{end}}' "$(du_service frontend)" | grep -qF "Host(\`$DOMAINE_BOUTIQUE\`)"; then
+		pourquoi="le site ne répond pas à $DOMAINE_BOUTIQUE : la règle de frontend, Host(\`\${DOMAINE}\`) ; puis sudo docker compose up -d"
+		return 1
+	fi
+	code=$(curl -s -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' --resolve "$DOMAINE_BOUTIQUE:80:127.0.0.1" "http://$DOMAINE_BOUTIQUE/")
+	case "$code" in
+	301 | 302 | 307 | 308) ;;
+	*)
+		pourquoi="http://$DOMAINE_BOUTIQUE ne renvoie pas vers HTTPS (code $code) : --entrypoints.web.http.redirections.entrypoint.to=websecure (et .scheme=https)"
+		return 1
+		;;
+	esac
+	code=$(boutique / -o "$tmp/page" -w '%{http_code}')
+	if ! grep -q "Mboa Market" "$tmp/page" 2> /dev/null; then
+		case "$code" in
+		000) pourquoi="Traefik ne répond pas en HTTPS : sudo docker compose logs traefik" ;;
+		404) pourquoi="Traefik n'a pas de route pour https://$DOMAINE_BOUTIQUE/ : les labels de frontend (traefik.enable=true, Host(…), entrypoints=websecure), ou frontend n'est pas encore « healthy »" ;;
+		502 | 504) pourquoi="Traefik ne joint pas frontend ($code) : le réseau front, ou le port (loadbalancer.server.port=80)" ;;
+		*) pourquoi="https://$DOMAINE_BOUTIQUE/ ne montre pas la boutique (code $code) : sudo docker compose logs traefik frontend" ;;
+		esac
+		return 1
+	fi
+	code=$(boutique /api/sante -o "$tmp/sante" -w '%{http_code}')
+	reponse=$(tr -s '\r\n\t' ' ' < "$tmp/sante" 2> /dev/null | head -c 80)
+	if [[ $reponse != *'"etat":"ok"'* ]]; then
+		case "$code" in
+		000) pourquoi="Traefik ne répond pas en HTTPS : sudo docker compose logs traefik" ;;
+		404)
+			if [[ $reponse == *"404 page not found"* ]]; then
+				pourquoi="Traefik n'a pas de route pour /api : les labels de backend (traefik.enable=true, Host(…) && PathPrefix(\`/api\`), entrypoints=websecure), ou backend n'est pas encore « healthy »"
+			else
+				pourquoi="l'API reçoit /api/sante au lieu de /sante : le middleware stripprefix (routers.api.middlewares=…, et stripprefix.prefixes=/api)"
+			fi
+			;;
+		429) pourquoi="Traefik limite tes requêtes (429) : attends une seconde, ou regarde ratelimit dans les labels de backend" ;;
+		502 | 504) pourquoi="Traefik ne joint pas backend ($code) : le réseau front, ou le port (loadbalancer.server.port=8000)" ;;
+		*) pourquoi="/api/sante répond $code ($reponse) : la base ou Redis ? sudo docker compose logs backend" ;;
+		esac
+		return 1
+	fi
+	boutique /api/produits -o /dev/null
+	cache=$(boutique /api/produits -o /dev/null -D - | tr -d '\r' | sed -n 's/^[Xx]-[Cc]ache: //p')
+	if [ "$cache" != HIT ]; then
+		pourquoi="la deuxième lecture de /api/produits devrait venir du cache (X-Cache: HIT ; ici : ${cache:-rien}) : l'API joint-elle Redis ?"
+		return 1
+	fi
+	# Sur Internet, écrire sans le jeton doit être refusé. Le corps {} ne crée rien, même si c'était permis.
+	code=$(boutique /api/produits -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}')
+	if [ "$code" != 401 ]; then
+		pourquoi="sans jeton, POST /api/produits devrait répondre 401 (ici : $code) : la boutique est sur Internet ; backend/app.py a-t-il changé ? (git diff backend/app.py)"
+		return 1
+	fi
+	# Le nom sur Internet, puis le vrai certificat (Let's Encrypt).
+	ip_nom=$(getent ahostsv4 "$DOMAINE_BOUTIQUE" | awk 'NR == 1 { print $1 }')
+	if [ -z "$ip_nom" ]; then
+		pourquoi="$DOMAINE_BOUTIQUE n'existe pas (encore) dans le DNS : ajoute le CNAME boutique.<prénom> chez ton registraire ; quelques minutes après, sudo resolvectl flush-caches, puis getent hosts $DOMAINE_BOUTIQUE"
+		return 1
+	fi
+	# Sans -k : curl vérifie la chaîne ET le nom ; il ne réussit (code 0, résultat 0) qu'avec un vrai certificat.
+	if ! verif=$(curl -s -m 8 --noproxy '*' -o /dev/null -w '%{ssl_verify_result}' --resolve "$DOMAINE_BOUTIQUE:443:127.0.0.1" "https://$DOMAINE_BOUTIQUE/") || [ "$verif" != 0 ]; then
+		emetteur=$(timeout 8 openssl s_client -connect 127.0.0.1:443 -servername "$DOMAINE_BOUTIQUE" < /dev/null 2> /dev/null | openssl x509 -noout -issuer 2> /dev/null)
+		case "$emetteur" in
+		*TRAEFIK*) pourquoi="Traefik n'a pas encore de certificat pour $DOMAINE_BOUTIQUE (il sert le sien) : sudo docker compose logs traefik | grep -i acme" ;;
+		*STAGING*) pourquoi="c'est un certificat de TEST de Let's Encrypt : enlève la ligne caserver de compose.yaml, sudo rm /var/lib/mboa-market/letsencrypt/acme.json, puis sudo docker compose up -d --force-recreate traefik" ;;
+		*) pourquoi="le certificat de $DOMAINE_BOUTIQUE n'est pas valide (${emetteur:-pas de réponse}) : sudo docker compose logs traefik | grep -i acme" ;;
+		esac
+		if ! hostname -I | tr ' ' '\n' | grep -qxF "$ip_nom"; then
+			pourquoi="$pourquoi ; et $DOMAINE_BOUTIQUE pointe vers $ip_nom, qui n'est pas une adresse de ta VM"
+		fi
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- P2-06
+verifier_06() {
+	local source tache n derniere age droits
+	docker_pret || return 1
+	id=$(du_service sauvegarde)
+	if [ -z "$id" ]; then
+		pourquoi="le service sauvegarde n'existe pas encore : écris-le dans compose.yaml, puis sudo docker compose up -d --build"
+		return 1
+	fi
+	if [ "$(image "$id")" != mboa-sauvegarde:1.0 ]; then
+		pourquoi="sauvegarde doit s'appeler mboa-sauvegarde:1.0 : build: ./sauvegarde et image: mboa-sauvegarde:1.0"
+		return 1
+	fi
+	if ! tourne "$id"; then
+		pourquoi="le service sauvegarde ne tourne pas : sudo docker compose logs sauvegarde (crond refuse ses options ?)"
+		return 1
+	fi
+	seul_reseau "$id" sauvegarde back || return 1
+	sans_port "$id" sauvegarde || return 1
+	source=$(d inspect -f '{{range .Mounts}}{{if eq .Destination "/sauvegardes"}}{{if eq .Type "bind"}}{{.Source}}{{end}}{{end}}{{end}}' "$id")
+	if [ -z "$source" ]; then
+		pourquoi="le dossier des sauvegardes n'est pas monté depuis la machine : volumes: - \${DOSSIER_SAUVEGARDES:-/var/backups/mboa-market}:/sauvegardes"
+		return 1
+	fi
+	case "$(readlink -f "$source")/" in
+	"$(readlink -f "$DEPOT")"/*)
+		pourquoi="les sauvegardes arrivent dans le dépôt ($source) : un jour, elles partiraient sur GitHub. DOSSIER_SAUVEGARDES=/var/backups/mboa-market dans .env"
+		return 1
+		;;
+	esac
+	tache=$(d exec "$id" cat /etc/crontabs/root | grep -v '^[[:space:]]*#' | grep -E '^[[:space:]]*\*[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*[[:space:]]+.*sauvegarder')
+	if [ -z "$tache" ]; then
+		pourquoi="la crontab ne lance pas la sauvegarde chaque minute : * * * * * /usr/local/bin/sauvegarder > /proc/1/fd/1 2> /proc/1/fd/2"
+		return 1
+	fi
+	n=$(find "$source" -maxdepth 1 -type f -name '*.sql.gz' 2> /dev/null | wc -l)
+	if [ "$n" -lt 2 ]; then
+		pourquoi="$n sauvegarde dans $source : il en faut deux (deux minutes). Sinon : sudo docker compose logs sauvegarde"
+		return 1
+	fi
+	derniere=$(find "$source" -maxdepth 1 -type f -name '*.sql.gz' -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
+	age=$(($(date +%s) - $(stat -c %Y "$derniere")))
+	if [ "$age" -gt 150 ]; then
+		pourquoi="la dernière sauvegarde a $((age / 60)) minutes : le job ne tourne plus ? sudo docker compose logs sauvegarde"
+		return 1
+	fi
+	if ! gzip -t "$derniere" 2> /dev/null || ! gzip -dc "$derniere" | grep -q 'PostgreSQL database dump' || ! gzip -dc "$derniere" | grep -q produits; then
+		pourquoi="la dernière sauvegarde ($(basename "$derniere")) n'est pas un pg_dump complet de la boutique : sudo docker compose logs sauvegarde"
+		return 1
+	fi
+	droits=$(stat -c %a "$derniere")
+	if (((8#$droits & 8#077) != 0)); then
+		pourquoi="les sauvegardes sont lisibles par d'autres comptes (droits $droits) : umask 077 dans sauvegarder.sh"
+		return 1
+	fi
+	service_pret sauvegarde || return 1
+}
+
+# --------------------------------------------------------------- P2-07
+verifier_07() {
+	local db volume n
+	docker_pret || return 1
+	db=$(du_service db)
+	if ! tourne "$db"; then
+		pourquoi="le service db ne tourne pas : commence par l'étape 2"
+		return 1
+	fi
+	volume=$(d volume inspect -f '{{.CreatedAt}}' "${PROJET}_pgdata")
+	if [ -z "$volume" ]; then
+		pourquoi="le volume ${PROJET}_pgdata n'existe pas : commence par l'étape 2"
+		return 1
+	fi
+	n=$(combien_avant "$db" "$volume")
+	if ! [[ $n =~ ^[0-9]+$ ]]; then
+		pourquoi="la base ne répond pas, ou n'a pas de table produits : sudo docker compose logs db"
+		return 1
+	fi
+	if [ "$n" -lt 1 ]; then
+		pourquoi="aucun produit n'est plus ancien que le volume de la base : fais l'exercice d'incendie (un produit, une sauvegarde, down -v, up -d, puis sudo ./restaurer.sh <la sauvegarde d'AVANT>)"
+		return 1
+	fi
+}
+verifier_07_acquis() { avec_acquis P2-07 verifier_07; }
+
+# --------------------------------------------------------------- P2-08
+verifier_08() {
+	local f ligne
+	for f in README.md LICENSE; do
+		if [ ! -f "$DEPOT/$f" ]; then
+			pourquoi="$f n'existe pas (bash tp.sh installer projet2 remet le modèle)"
+			return 1
+		fi
+		ligne=$(grep -n -m1 -E 'À[ -]COMPLÉTER' "$DEPOT/$f" | cut -d: -f1)
+		if [ -n "$ligne" ]; then
+			pourquoi="$f dit encore « À COMPLÉTER » (ligne $ligne) : ton compte GitHub, tes phrases, ton nom"
+			return 1
+		fi
+	done
+	# Une fois le dépôt GitHub connu (étape 9), l'adresse du clone doit être la sienne.
+	if [ -n "$PROPRIO" ] && ! grep -qiF "github.com/$PROPRIO/$NOM_DEPOT" "$DEPOT/README.md"; then
+		pourquoi="l'adresse du clone, dans README.md, doit être celle de ton dépôt : git clone https://github.com/$PROPRIO/$NOM_DEPOT.git"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- P2-09
+verifier_09() {
+	local sales mdp nom code sha f manquants=() cache
+	if [ -z "$ORIGINE" ]; then
+		pourquoi="pas encore de dépôt GitHub : crée mboa-market sur github.com (Public, vide), puis git remote add origin git@github.com:<ton compte>/mboa-market.git"
+		return 1
+	fi
+	if [ -z "$PROPRIO" ]; then
+		pourquoi="origin doit être un dépôt GitHub : git@github.com:<ton compte>/mboa-market.git (il est : $ORIGINE)"
+		return 1
+	fi
+	if [ -z "$HEAD_LOCAL" ]; then
+		pourquoi="aucun commit à pousser : commence par l'étape 1"
+		return 1
+	fi
+	sales=$(g status --porcelain | head -n 3 | cut -c4- | tr '\n' ' ')
+	if [ -n "$sales" ]; then
+		pourquoi="des changements ne sont pas commités (${sales% }) : git add … && git commit, puis git push"
+		return 1
+	fi
+	# Les mots de passe d'aujourd'hui ne doivent être dans AUCUN commit (ils seraient publics).
+	g log --all -p --no-color > "$tmp/historique"
+	for nom in POSTGRES_PASSWORD REDIS_PASSWORD MBOA_JETON; do
+		mdp=$(lire_env "$nom")
+		if [ "${#mdp}" -ge 8 ] && grep -qF -- "$mdp" "$tmp/historique"; then
+			if g rev-parse -q --verify refs/remotes/origin/main > /dev/null && g log -p --no-color refs/remotes/origin/main | grep -qF -- "$mdp"; then
+				pourquoi="ton $nom est dans un commit déjà poussé : il est public, change-le (le support dit comment)"
+			else
+				pourquoi="ton $nom est dans un commit pas encore poussé : défais-le avant de pousser (git reset HEAD~1, enlève le secret du fichier, recommite), ou change le mot de passe"
+			fi
+			return 1
+		fi
+	done
+	for f in .gitignore .env.exemple compose.yaml README.md LICENSE restaurer.sh db/init.sql backend/Dockerfile backend/app.py \
+		backend/requirements.txt frontend/Dockerfile frontend/nginx.conf frontend/site/index.html sauvegarde/Dockerfile \
+		sauvegarde/crontab sauvegarde/sauvegarder.sh; do
+		g cat-file -e "HEAD:$f" || manquants+=("$f")
+	done
+	if [ "${#manquants[@]}" -gt 0 ]; then
+		pourquoi="il manque dans ton dernier commit : ${manquants[*]} (git status, et ton .gitignore les cache-t-il ?)"
+		return 1
+	fi
+	if g ls-tree -r --name-only HEAD | grep -E '(^|/)\.env$|\.sql\.gz$' > "$tmp/secrets"; then
+		pourquoi="ces fichiers ne doivent pas être dans Git : $(tr '\n' ' ' < "$tmp/secrets")(git rm --cached, puis change les mots de passe)"
+		return 1
+	fi
+	# GitHub a-t-il ce commit ? (gardé en mémoire : une fois vu, on ne redemande pas)
+	cache="$VAR/github-ok-$PROPRIO-$NOM_DEPOT-$HEAD_LOCAL"
+	[ -f "$cache" ] && return 0
+	code=$(github "/repos/$PROPRIO/$NOM_DEPOT/branches/main" "$tmp/branche.json")
+	case "$code" in
+	200) ;;
+	404)
+		code=$(github "/repos/$PROPRIO/$NOM_DEPOT" "$tmp/depot.json")
+		if [ "$code" = 200 ]; then
+			pourquoi="la branche main n'est pas sur GitHub : git push -u origin main"
+		elif [ "$code" = 404 ]; then
+			pourquoi="GitHub ne trouve pas $PROPRIO/$NOM_DEPOT : le dépôt existe-t-il, et est-il public ? (Settings → General → Danger Zone → Change visibility)"
+		else
+			limite_ou_panne "$code"
+		fi
+		return 1
+		;;
+	*)
+		limite_ou_panne "$code"
+		return 1
+		;;
+	esac
+	sha=$(json "$tmp/branche.json" 'd["commit"]["sha"]')
+	if [ "$sha" != "$HEAD_LOCAL" ]; then
+		if g merge-base --is-ancestor "$sha" HEAD; then
+			pourquoi="ton dernier commit (${HEAD_LOCAL:0:7}) n'est pas sur GitHub (il a ${sha:0:7}) : git push"
+		else
+			pourquoi="GitHub a un commit que ta VM n'a pas (${sha:0:7}) : git pull, puis git push"
+		fi
+		return 1
+	fi
+	touch "$cache"
+}
+
+TICKETS=(
+	"P2-01|★  |Le dépôt et les secrets, dès le début|verifier_01"
+	"P2-02|★  |La base et Redis, sur le réseau back|verifier_02"
+	"P2-03|★★ |L'API, construite par Compose|verifier_03"
+	"P2-04|★  |Le site|verifier_04"
+	"P2-05|★★ |Traefik en HTTPS, la seule porte|verifier_05"
+	"P2-06|★★ |Une sauvegarde chaque minute|verifier_06"
+	"P2-07|★★ |L'exercice d'incendie|verifier_07_acquis"
+	"P2-08|★  |Le README et la licence|verifier_08"
+	"P2-09|★★ |Sur GitHub, sans aucun secret|verifier_09"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre fonction <<< "$ticket"
+	pourquoi=""
+	note=""
+	if "$fonction"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre${note:+  ${gris}($note)${fin}}")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="projet2 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sProjet 2 · Mboa Market : la boutique complète, de Compose à GitHub%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+if [ -n "$PROPRIO" ]; then
+	printf '\n  %sDépôt : https://github.com/%s/%s, commit %s%s\n' "$gris" "$PROPRIO" "$NOM_DEPOT" "${HEAD_LOCAL:0:7}" "$fin"
+fi
+printf '\n  Score : %s%s/%s%s    %sLes étapes en entier : less /srv/mboamarket/tickets/projet2.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

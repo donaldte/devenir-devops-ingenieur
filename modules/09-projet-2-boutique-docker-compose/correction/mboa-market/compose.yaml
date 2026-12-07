@@ -1,0 +1,164 @@
+# Mboa Market : la boutique complète, six services, un seul fichier.
+#
+#   https://DOMAINE ─▶ traefik (80, 443) ─┬─▶ frontend   la page de la boutique
+#                                          └─▶ backend    l'API, sous /api ─┬─▶ db     PostgreSQL
+#                                                                            └─▶ redis  le cache
+#   sauvegarde : pg_dump chaque minute ─▶ db, et les fichiers sur la machine
+#
+# Les secrets et les réglages viennent de .env, qui n'est jamais dans Git (cp .env.exemple .env).
+#   sudo docker compose up -d --build        construit, crée et démarre tout (ou met à jour ce qui a changé)
+#   sudo docker compose ps                   l'état des six services
+#   sudo docker compose logs -f sauvegarde   les sauvegardes, minute après minute
+name: mboa-market
+
+services:
+  # 1. La base : PostgreSQL, ses données dans un volume nommé, sur le réseau back seulement.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?il manque dans .env, cp .env.exemple .env}
+    volumes:
+      - pgdata:/var/lib/postgresql                                # depuis PostgreSQL 18 : /var/lib/postgresql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro     # au premier démarrage seulement (volume vide)
+    networks: [back]
+    healthcheck:
+      # $$ : ce $ est pour le shell du conteneur, pas pour Compose
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # 2. Le cache : Redis, avec un mot de passe, sur le réseau back seulement.
+  redis:
+    image: redis:8.10-alpine
+    command:                                  # remplace la commande de l'image, un argument par ligne
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?il manque dans .env, cp .env.exemple .env}
+      - --save                                # une copie sur disque chaque minute (s'il y a du neuf)
+      - "60"
+      - "1"
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}        # redis-cli, dans le conteneur, donne le mot de passe tout seul
+    volumes:
+      - redisdata:/data
+    networks: [back]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # 3. L'API : construite ici, sur les deux réseaux (Traefik devant, la base et Redis derrière).
+  backend:
+    build: ./backend
+    image: mboa-api:3.0
+    environment:
+      MBOA_DB_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MBOA_REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      MBOA_JETON: ${MBOA_JETON:?il manque dans .env, cp .env.exemple .env}   # pour écrire (POST)
+    networks: [front, back]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.api.rule=Host(`${DOMAINE}`) && PathPrefix(`/api`)
+      - traefik.http.routers.api.entrypoints=websecure
+      - traefik.http.routers.api.middlewares=sans-prefixe-api,limite-api
+      - traefik.http.middlewares.sans-prefixe-api.stripprefix.prefixes=/api
+      - traefik.http.middlewares.limite-api.ratelimit.average=20      # 20 requêtes par seconde et par adresse…
+      - traefik.http.middlewares.limite-api.ratelimit.burst=40        # …40 d'un coup, au plus
+      - traefik.http.services.api.loadbalancer.server.port=8000
+    restart: unless-stopped
+
+  # 4. Le site : nginx et trois fichiers, sur le réseau front seulement.
+  frontend:
+    build: ./frontend
+    image: mboa-frontend:1.0
+    networks: [front]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.site.rule=Host(`${DOMAINE:?il manque DOMAINE dans .env}`)
+      - traefik.http.routers.site.entrypoints=websecure
+      - traefik.http.services.site.loadbalancer.server.port=80
+    restart: unless-stopped
+
+  # 5. La porte : Traefik, le SEUL service qui publie des ports : 80 et 443, en HTTPS (Let's Encrypt).
+  traefik:
+    image: traefik:v3.7
+    command:
+      # Les portes : 80 ne fait que renvoyer vers 443, en HTTPS.
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=letsencrypt    # un certificat pour chaque nom servi
+      - --global.aliasheadersstrategy=delete     # X_Forwarded_For ≠ X-Forwarded-For : on jette ces faux en-têtes
+      # Let's Encrypt : il vérifie que le nom est à nous en venant sur le port 80 (le défi HTTP-01).
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      # Docker : Traefik lit les étiquettes (labels) des conteneurs.
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false        # seuls les services marqués traefik.enable=true
+      - --providers.docker.network=mboa-market_front     # et il les joint par le réseau front
+      - --api.dashboard=true                             # le tableau de bord…
+      - --api.insecure=true                              # …sur le port 8080, sans mot de passe : la VM seulement
+      - --ping=true                                      # /ping, pour le healthcheck
+      - --accesslog=true                                 # une ligne par requête dans le journal
+    ports:
+      # 0.0.0.0 écrit exprès : toutes les adresses. Sans lui, le daemon.json du TP 7 publierait
+      # sur 127.0.0.1, et ni Internet ni Let's Encrypt ne joindraient la boutique.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+      - "127.0.0.1:8084:8080"                            # le tableau de bord : la VM seulement
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro     # Traefik regarde Docker : c'est un accès root (README)
+      - /var/lib/mboa-market/letsencrypt:/letsencrypt    # les certificats, hors du dépôt : ils survivent à down -v
+    networks: [front]
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  # 6. La sauvegarde : pg_dump chaque minute, dans un dossier de la machine, hors du dépôt.
+  sauvegarde:
+    build: ./sauvegarde
+    image: mboa-sauvegarde:1.0
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      GARDER_MINUTES: "60"                               # on garde la dernière heure garde minute veux dire 60 fichiers, un par minute
+      TZ: Africa/Douala                                  # l'heure des noms de fichiers
+    volumes:
+      - ${DOSSIER_SAUVEGARDES:-/var/backups/mboa-market}:/sauvegardes
+    tmpfs:
+      - /var/lib/postgresql                              # l'image postgres y déclare un VOLUME : sans ce tmpfs, Docker crée un volume vide, pour rien (tmpfs signifie que c'est en RAM, pas sur disque et que ça disparaît à l'arrêt) le sigle c'est pour "temporary filesystem"
+    networks: [back]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  front:
+  back:
+    internal: true                                       # pas d'Internet, et personne n'y entre de dehors
+
+volumes:
+  pgdata:
+  redisdata:

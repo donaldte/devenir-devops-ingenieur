@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+# labo-verifier tp07 : vérifie le TP 7 (Mboa Market en conteneurs).
+#   sudo labo-verifier tp07           le détail, ticket par ticket
+#   sudo labo-verifier tp07 --court   une ligne pour « tp.sh notes » : tp07 2/6 OPS-701=ok …
+#
+# Il ne change rien : il lit l'état de Docker (paquets, service, images, conteneurs, daemon.json)
+# et d'ufw. Il ne construit ni ne lance aucune image.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp07" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp07
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 7 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+API="$MAISON/tp07/api"
+
+d() { timeout 20 docker "$@" 2> /dev/null; }
+docker_pret() {
+	if ! command -v docker > /dev/null; then
+		pourquoi="Docker n'est pas installé : commence par OPS-701"
+		return 1
+	fi
+	if ! d info > /dev/null; then
+		pourquoi="Docker ne répond pas : sudo systemctl status docker"
+		return 1
+	fi
+}
+mo() { echo "$(($1 / 1000000)) Mo"; }
+
+# pare_feu : ufw actif, entrée refusée par défaut, seulement 22, 80 et 443.
+pare_feu() {
+	local etat regle port
+	if ! command -v ufw > /dev/null; then
+		pourquoi="ufw n'est pas installé : le pare-feu du projet 1 a disparu ?"
+		return 1
+	fi
+	etat=$(ufw status verbose 2> /dev/null)
+	if ! grep -q '^Status: active' <<< "$etat"; then
+		pourquoi="ufw n'est pas actif : le pare-feu du projet 1 doit rester allumé (sudo serveur-durci-deployer)"
+		return 1
+	fi
+	if ! grep -Eq 'Default: (deny|reject) \(incoming\)' <<< "$etat"; then
+		pourquoi="ufw doit refuser par défaut ce qui entre (sudo ufw status verbose)"
+		return 1
+	fi
+	while read -r regle; do
+		[ -n "$regle" ] || continue
+		port=$(awk '{ print $NF }' <<< "$regle")
+		case "$regle" in
+		"ufw allow "* | "ufw limit "*) ;;
+		*) continue ;;
+		esac
+		case "${port%/tcp}" in
+		22 | 80 | 443 | OpenSSH | "Nginx Full" | "Nginx HTTP" | "Nginx HTTPS") ;;
+		*)
+			pourquoi="une règle ufw en trop : « $regle » (seuls 22, 80 et 443 sont ouverts)"
+			return 1
+			;;
+		esac
+	done < <(ufw show added 2> /dev/null | grep '^ufw ')
+}
+
+# --------------------------------------------------------------- OPS-701
+ops701() {
+	local statut
+	statut=$(dpkg-query -W -f='${Status}' docker-ce 2> /dev/null)
+	if [ "$statut" != "install ok installed" ]; then
+		if dpkg-query -W -f='${Status}' docker.io 2> /dev/null | grep -q 'ok installed'; then
+			pourquoi="c'est le paquet docker.io d'Ubuntu : le ticket demande Docker Engine depuis le dépôt de Docker (docker-ce). sudo apt remove docker.io, puis les commandes du ticket"
+		else
+			pourquoi="Docker (docker-ce) n'est pas installé : les commandes du ticket, dans l'ordre"
+		fi
+		return 1
+	fi
+	if ! systemctl is-active --quiet docker 2> /dev/null; then
+		pourquoi="le service docker ne tourne pas : sudo systemctl start docker"
+		return 1
+	fi
+	if ! systemctl is-enabled --quiet docker 2> /dev/null; then
+		pourquoi="docker ne démarre pas au boot : sudo systemctl enable docker"
+		return 1
+	fi
+	if ! d image inspect hello-world > /dev/null; then
+		pourquoi="hello-world n'a pas tourné : sudo docker run --rm hello-world"
+		return 1
+	fi
+	pare_feu || return 1
+}
+
+# --------------------------------------------------------------- OPS-702
+ops702() {
+	docker_pret || return 1
+	local froms naif finale
+	if [ ! -f "$API/Dockerfile" ]; then
+		pourquoi="$API/Dockerfile n'existe pas"
+		return 1
+	fi
+	froms=$(grep -ciE '^[[:space:]]*FROM[[:space:]]' "$API/Dockerfile")
+	if [ "$froms" -lt 2 ]; then
+		pourquoi="le Dockerfile n'a qu'une étape ($froms FROM) : il en faut au moins deux (FROM … AS construction, puis l'image finale)"
+		return 1
+	fi
+	if ! grep -qiE -- '--from=' "$API/Dockerfile"; then
+		pourquoi="l'image finale ne reçoit rien de l'étape de construction : COPY --from=construction …"
+		return 1
+	fi
+	naif=$(d image inspect -f '{{.Size}}' mboa-api:naif)
+	if [ -z "$naif" ]; then
+		pourquoi="l'image de référence mboa-api:naif n'existe pas : sudo docker build -f Dockerfile.naif -t mboa-api:naif ."
+		return 1
+	fi
+	finale=$(d image inspect -f '{{.Size}}' mboa-api:1.0)
+	if [ -z "$finale" ]; then
+		pourquoi="l'image mboa-api:1.0 n'existe pas : sudo docker build -t mboa-api:1.0 ."
+		return 1
+	fi
+	if [ $((finale * 2)) -gt "$naif" ]; then
+		pourquoi="mboa-api:1.0 pèse $(mo "$finale"), mboa-api:naif $(mo "$naif") : il faut au moins deux fois plus léger (l'image finale est-elle bien python:3.12-slim ?)"
+		return 1
+	fi
+}
+
+# Le conteneur mboa-api : il tourne, à partir de la dernière mboa-api:1.0.
+conteneur_pret() {
+	docker_pret || return 1
+	local image actuelle
+	if [ "$(d inspect -f '{{.State.Running}}' mboa-api)" != true ]; then
+		pourquoi="le conteneur mboa-api ne tourne pas (sudo docker ps -a ; la commande docker run est dans la diapo 24)"
+		return 1
+	fi
+	image=$(d inspect -f '{{.Image}}' mboa-api)
+	actuelle=$(d image inspect -f '{{.Id}}' mboa-api:1.0)
+	if [ -z "$actuelle" ] || [ "$image" != "$actuelle" ]; then
+		pourquoi="le conteneur mboa-api ne tourne pas la dernière image mboa-api:1.0 : sudo docker rm -f mboa-api, puis relance-le"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-703
+ops703() {
+	docker_pret || return 1
+	local utilisateur uid
+	utilisateur=$(d image inspect -f '{{.Config.User}}' mboa-api:1.0)
+	case "$utilisateur" in
+	"" | root | 0 | root:* | 0:*)
+		pourquoi="l'image mboa-api:1.0 tourne en root : un utilisateur créé dans l'image, puis USER"
+		return 1
+		;;
+	esac
+	conteneur_pret || return 1
+	uid=$(d exec mboa-api id -u)
+	if [ -z "$uid" ] || [ "$uid" = 0 ]; then
+		pourquoi="le conteneur mboa-api tourne en root (lancé avec --user root ?) : sudo docker exec mboa-api id"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-704
+ops704() {
+	docker_pret || return 1
+	local test etat
+	test=$(d image inspect -f '{{json .Config.Healthcheck}}' mboa-api:1.0)
+	if [ -z "$test" ] || [ "$test" = null ]; then
+		pourquoi="l'image mboa-api:1.0 n'a pas de HEALTHCHECK"
+		return 1
+	fi
+	if ! grep -q sante <<< "$test"; then
+		pourquoi="le HEALTHCHECK doit interroger /sante, la route faite pour ça"
+		return 1
+	fi
+	conteneur_pret || return 1
+	etat=$(d inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' mboa-api)
+	if [ "$etat" != healthy ]; then
+		pourquoi="le conteneur mboa-api est « ${etat:-sans healthcheck} » : sudo docker inspect --format '{{json .State.Health.Log}}' mboa-api"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-705
+ops705() {
+	conteneur_pret || return 1
+	local montages politique produits
+	montages=$(d inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}}{{"\n"}}{{end}}' mboa-api)
+	if ! grep -qx 'volume mboa-donnees /donnees' <<< "$montages"; then
+		pourquoi="le volume nommé mboa-donnees n'est pas monté sur /donnees : -v mboa-donnees:/donnees"
+		return 1
+	fi
+	politique=$(d inspect -f '{{.HostConfig.RestartPolicy.Name}}' mboa-api)
+	case "$politique" in
+	unless-stopped | always) ;;
+	*)
+		pourquoi="mboa-api ne redémarre pas seul (politique : ${politique:-no}) : --restart unless-stopped"
+		return 1
+		;;
+	esac
+	produits=$(d exec mboa-api python3 -c 'import json, urllib.request; print(len(json.load(urllib.request.urlopen("http://127.0.0.1:8000/produits", timeout=5))))')
+	if ! [[ $produits =~ ^[0-9]+$ ]] || [ "$produits" -lt 1 ]; then
+		pourquoi="l'API n'a aucun produit : ajoute-en un (la commande curl du ticket), puis recrée le conteneur pour voir qu'il reste"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-706
+ops706() {
+	docker_pret || return 1
+	local reglages publie ligne
+	if [ ! -f /etc/docker/daemon.json ]; then
+		pourquoi="/etc/docker/daemon.json n'existe pas : la diapo 23, puis sudo systemctl restart docker"
+		return 1
+	fi
+	reglages=$(python3 -c '
+import json, sys
+try:
+    r = json.load(open("/etc/docker/daemon.json"))
+except Exception as e:
+    print("illisible")
+    sys.exit()
+ip = r.get("ip")
+defaut = r.get("default-network-opts", {}).get("bridge", {}).get("com.docker.network.bridge.host_binding_ipv4")
+print("ok" if ip == "127.0.0.1" and defaut == "127.0.0.1" else ("ip" if ip != "127.0.0.1" else "defaut"))
+')
+	case "$reglages" in
+	ok) ;;
+	illisible)
+		pourquoi="/etc/docker/daemon.json n'est pas du JSON valide : python3 -m json.tool /etc/docker/daemon.json"
+		return 1
+		;;
+	ip)
+		pourquoi="daemon.json : il manque \"ip\": \"127.0.0.1\""
+		return 1
+		;;
+	*)
+		pourquoi="daemon.json : il manque default-network-opts (bridge → com.docker.network.bridge.host_binding_ipv4 : 127.0.0.1)"
+		return 1
+		;;
+	esac
+	while IFS=$'\t' read -r nom ligne; do
+		if [[ $ligne == *0.0.0.0:* || $ligne == *:::* || $ligne == *"[::]:"* ]]; then
+			pourquoi="le conteneur $nom publie un port sur toutes les adresses ($ligne) : relance-le avec -p 127.0.0.1:…"
+			return 1
+		fi
+	done < <(d ps --format '{{.Names}}{{"\t"}}{{.Ports}}')
+	conteneur_pret || return 1
+	publie=$(d port mboa-api 8000/tcp | sort -u | tr '\n' ' ' | sed 's/ $//')
+	if [ "$publie" != "127.0.0.1:8081" ]; then
+		pourquoi="mboa-api doit publier son port 8000 sur 127.0.0.1:8081 seulement (il publie : ${publie:-rien}) : -p 127.0.0.1:8081:8000"
+		return 1
+	fi
+	pare_feu || return 1
+}
+
+TICKETS=(
+	"OPS-701|★  |① Docker sur ta VM durcie, pare-feu toujours actif"
+	"OPS-702|★★ |② L'image de l'API en multi-étapes, deux fois plus légère"
+	"OPS-703|★★ |L'API ne tourne pas en root"
+	"OPS-704|★★ |Un healthcheck qui dit la vérité"
+	"OPS-705|★★ |Les données survivent au conteneur"
+	"OPS-706|★★ |Le pare-feu protège aussi les conteneurs"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp07 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 7 · Mboa Market en conteneurs%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp07.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

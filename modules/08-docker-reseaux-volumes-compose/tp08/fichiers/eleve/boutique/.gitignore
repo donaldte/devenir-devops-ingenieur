@@ -1,0 +1,4 @@
+# Les secrets et les sauvegardes restent sur la VM : jamais dans Git.
+db.env
+secrets/
+*.sql

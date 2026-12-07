@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+# labo-verifier tp06 : vérifie le TP 6 (rattrapage shell).
+#   sudo labo-verifier tp06           le détail, ticket par ticket
+#   sudo labo-verifier tp06 --court   une ligne pour « tp.sh notes » : tp06 2/6 OPS-601=ok …
+#
+# Il lance les scripts de l'élève avec SON compte (jamais en root), dans un dossier temporaire,
+# sur des fichiers qu'il fabrique lui-même, avec une limite de temps. Il ne change rien dans ~/tp06.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp06" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp06
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 6 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+TP="$MAISON/tp06"
+tmp=$(mktemp -d)
+chown "$ELEVE:" "$tmp"
+chmod 700 "$tmp"
+# Un fichier visible : sans guillemets, un * deviendrait son nom.
+touch "$tmp/fichier-temoin"
+trap 'rm -rf "$tmp"' EXIT
+
+# lancer [VAR=valeur…] -- COMMANDE… : lance avec le compte de l'élève, dans $tmp, 10 s au plus.
+# Remplit $sortie, $erreurs et $code.
+lancer() {
+	local env_eleve=(HOME="$MAISON" USER="$ELEVE" LOGNAME="$ELEVE" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8)
+	while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+		env_eleve+=("$1")
+		shift
+	done
+	shift
+	(cd "$tmp" && timeout 10 runuser -u "$ELEVE" -- env -i "${env_eleve[@]}" "$@" > "$tmp/.sortie" 2> "$tmp/.erreurs" < /dev/null)
+	code=$?
+	sortie=$(cat "$tmp/.sortie")
+	erreurs=$(cat "$tmp/.erreurs")
+}
+
+# script_correct NOM : les règles communes ; remplit $pourquoi sinon.
+script_correct() {
+	local f="$TP/$1"
+	if [ ! -f "$f" ]; then
+		pourquoi="$f n'existe pas"
+		return 1
+	fi
+	if [ ! -x "$f" ]; then
+		pourquoi="$1 n'est pas exécutable : chmod +x ~/tp06/$1"
+		return 1
+	fi
+	case "$(head -n1 "$f")" in
+	'#!/usr/bin/env bash' | '#!/bin/bash' | '#!/usr/bin/bash') ;;
+	*)
+		pourquoi="la première ligne de $1 doit être #!/usr/bin/env bash"
+		return 1
+		;;
+	esac
+	if ! grep -Eq '^[[:space:]]*set[[:space:]]+-[a-zA-Z]*e[a-zA-Z]*u[a-zA-Z]*o[[:space:]]+pipefail|^[[:space:]]*set[[:space:]]+-E?euo[[:space:]]+pipefail' "$f"; then
+		pourquoi="il manque set -euo pipefail dans $1"
+		return 1
+	fi
+	if ! bash -n "$f" 2> "$tmp/.n"; then
+		pourquoi="erreur de syntaxe : $(head -n1 "$tmp/.n")"
+		return 1
+	fi
+	if command -v shellcheck > /dev/null && ! shellcheck -S warning "$f" > "$tmp/.sc" 2>&1; then
+		pourquoi="ShellCheck n'est pas content : shellcheck -S warning ~/tp06/$1 ($(grep -oE 'SC[0-9]+' "$tmp/.sc" | sort -u | tr '\n' ' ' | sed 's/ $//'))"
+		return 1
+	fi
+	return 0
+}
+
+normaliser() { # minuscules, sans espaces, sans $ ni () autour
+	local v
+	v=$(printf '%s' "$1" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+	v=${v#\$}
+	v=${v%()}
+	printf '%s' "$v"
+}
+
+# --------------------------------------------------------------- OPS-601
+ops601() {
+	local f="$TP/reponses.txt" i reponse attendu fausses=() vides=0
+	# Les réponses attendues, en empreintes : sha256 de « numéro:réponse normalisée ».
+	local empreintes=(
+		""
+		3d5f0fd838606f1f7c5b2a7cf3cfaa325e5552bc8f28ff26559445531a30fa60
+		8e0375adfc1f456327247b91b11520cf9c2616e04503a43a71873485a07a6542
+		d9e8a0485fffa760eb6cfff8efb06fd53924b60ca84c54a63000428eeb6754e6
+		ae9ca54865fd2e2bed98aa10004056615a0f42e920eba43bb8b8d890f09b4725
+		7ddf1b35bf90071b4d0280bc3ea2d916c7fa05731e7a92419e08ba2759e07853
+		aaf50d890710c4dc094f5e3be6901b29170cd13f8715d5df2e619a6538f02738
+	)
+	if [ ! -f "$f" ]; then
+		pourquoi="$f n'existe pas (bash tp.sh installer tp06 le remet)"
+		return 1
+	fi
+	for i in 1 2 3 4 5 6; do
+		reponse=$(grep -m1 "^[[:space:]]*${i}[[:space:]]*=" "$f" | cut -d= -f2-)
+		reponse=$(normaliser "$reponse")
+		if [ -z "$reponse" ]; then
+			vides=$((vides + 1))
+			fausses+=("$i")
+			continue
+		fi
+		[ "$i" = 3 ] && reponse="-${reponse#-}"
+		attendu=$(printf '%s:%s' "$i" "$reponse" | sha256sum | cut -d' ' -f1)
+		[ "$attendu" = "${empreintes[$i]}" ] || fausses+=("$i")
+	done
+	if [ "${#fausses[@]}" -gt 0 ]; then
+		if [ "$vides" -eq 6 ]; then
+			pourquoi="réponds dans ~/tp06/reponses.txt, après chaque = (exemple : 1=12)"
+		else
+			pourquoi="$((6 - ${#fausses[@]}))/6 bonnes réponses ; à revoir : ${fausses[*]}"
+		fi
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-602
+ops602() {
+	script_correct bonjour.sh || return 1
+	lancer -- "$TP/bonjour.sh" Awa
+	if [ "$code" -ne 0 ] || [ "$sortie" != "Bonjour Awa !" ]; then
+		pourquoi="./bonjour.sh Awa doit afficher « Bonjour Awa ! » (il affiche « ${sortie:0:60} », code $code)"
+		return 1
+	fi
+	lancer -- "$TP/bonjour.sh" "Jean Paul" "*" Awa
+	if [ "$sortie" != $'Bonjour Jean Paul !\nBonjour * !\nBonjour Awa !' ]; then
+		pourquoi="./bonjour.sh \"Jean Paul\" \"*\" Awa doit afficher 3 lignes : Bonjour Jean Paul ! / Bonjour * ! / Bonjour Awa ! (des guillemets autour des variables, et \"\$@\")"
+		return 1
+	fi
+	lancer -- "$TP/bonjour.sh"
+	if [ "$code" -ne 2 ]; then
+		pourquoi="sans argument, le code de sortie doit être 2 (il est $code)"
+		return 1
+	fi
+	if [[ $erreurs != Utilisation* ]] || [ -n "$sortie" ]; then
+		pourquoi="sans argument, « Utilisation : … » doit aller sur la sortie d'erreur (>&2), et rien sur la sortie normale"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-603
+ops603() {
+	script_correct ventes.sh || return 1
+	local csv="$tmp/ventes test.csv" attendu
+	python3 - "$csv" "$tmp/.attendu" << 'PY'
+import random, sys
+villes = ["Douala", "Yaoundé", "Bafoussam", "Garoua", "Kribi", "Limbé", "Ebolowa"]
+prix = {"savon": 450, "riz-5kg": 4200, "huile-1L": 1600, "plantain": 300, "pagne": 7500}
+while True:
+    lignes, total = [], {}
+    for _ in range(random.randint(25, 45)):
+        v = random.choice(villes)
+        p = random.choice(list(prix))
+        q = random.randint(1, 15)
+        lignes.append(f"2026-11-{random.randint(10, 28)},{v},{p},{q},{prix[p]}")
+        total[v] = total.get(v, 0) + q * prix[p]
+    if len(set(total.values())) == len(total):
+        break
+# la dernière ligne sans retour à la ligne : le piège de read
+open(sys.argv[1], "w").write("date,ville,produit,quantite,prix_unitaire\n" + "\n".join(lignes))
+attendu = [f"{v} {m}" for v, m in sorted(total.items(), key=lambda x: -x[1])]
+attendu.append(f"TOTAL {sum(total.values())}")
+open(sys.argv[2], "w").write("\n".join(attendu) + "\n")
+PY
+	chown "$ELEVE:" "$csv"
+	attendu=$(cat "$tmp/.attendu")
+	lancer -- "$TP/ventes.sh" "$csv"
+	sortie=$(printf '%s\n' "$sortie" | sed 's/[[:space:]]*$//' | sed '/^$/d')
+	if [ "$code" -ne 0 ] || [ "$sortie" != "$attendu" ]; then
+		if [ "$code" -ne 0 ]; then
+			pourquoi="ventes.sh s'arrête avec le code $code sur un CSV correct (le nom du fichier a une espace : des guillemets ?)"
+		elif [ "$(printf '%s\n' "$sortie" | sort)" = "$(printf '%s\n' "$attendu" | sort)" ]; then
+			pourquoi="les bons montants, mais pas dans le bon ordre : du plus grand au plus petit, puis TOTAL à la fin"
+		elif [ "$(printf '%s\n' "$sortie" | tail -n1)" != "$(printf '%s\n' "$attendu" | tail -n1)" ]; then
+			pourquoi="le TOTAL n'est pas le bon : attendu « $(printf '%s\n' "$attendu" | tail -n1) », obtenu « $(printf '%s\n' "$sortie" | tail -n1) » (la dernière ligne sans retour à la ligne est-elle comptée ?)"
+		else
+			pourquoi="pas le résultat attendu sur un autre CSV : première ligne attendue « $(printf '%s\n' "$attendu" | head -n1) », obtenue « $(printf '%s\n' "$sortie" | head -n1) »"
+		fi
+		return 1
+	fi
+	lancer -- "$TP/ventes.sh" "$tmp/nexiste-pas.csv"
+	if [ "$code" -ne 2 ] || [ -z "$erreurs" ]; then
+		pourquoi="avec un fichier qui n'existe pas : un message sur la sortie d'erreur et le code 2 (code obtenu : $code)"
+		return 1
+	fi
+	lancer -- "$TP/ventes.sh"
+	if [ "$code" -ne 2 ] || [[ $erreurs != Utilisation* ]]; then
+		pourquoi="sans argument : « Utilisation : … » sur la sortie d'erreur et le code 2 (code obtenu : $code)"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-604
+ops604() {
+	script_correct top-ip.sh || return 1
+	local log="$tmp/acces test.log" attendu5 attendu3
+	python3 - "$log" "$tmp/.attendu5" "$tmp/.attendu3" << 'PY'
+import random, sys
+ips = [f"{random.randint(11, 220)}.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}" for _ in range(9)]
+nombres = random.sample(range(3, 60), len(ips))
+lignes = []
+for ip, n in zip(ips, nombres):
+    for _ in range(n):
+        lignes.append(f'{ip} - - [18/Nov/2026:10:{random.randint(10, 59)}:{random.randint(10, 59)} +0100] "GET /{random.choice(["", "produits", "panier", ".env"])} HTTP/1.1" 200 {random.randint(100, 5000)} "-" "curl/8.5.0"')
+random.shuffle(lignes)
+open(sys.argv[1], "w").write("\n".join(lignes) + "\n")
+classement = sorted(zip(nombres, ips), reverse=True)
+open(sys.argv[2], "w").write("\n".join(f"{n} {ip}" for n, ip in classement[:5]) + "\n")
+open(sys.argv[3], "w").write("\n".join(f"{n} {ip}" for n, ip in classement[:3]) + "\n")
+PY
+	chown "$ELEVE:" "$log"
+	attendu5=$(cat "$tmp/.attendu5")
+	attendu3=$(cat "$tmp/.attendu3")
+	propre() { printf '%s\n' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]][[:space:]]*/ /g; s/[[:space:]]*$//' | sed '/^$/d'; }
+	lancer -- "$TP/top-ip.sh" "$log"
+	if [ "$code" -ne 0 ] || [ "$(propre "$sortie")" != "$attendu5" ]; then
+		pourquoi="./top-ip.sh FICHIER doit donner les 5 adresses les plus actives (« nombre adresse »), de la plus active à la moins active (code $code, première ligne obtenue : « $(propre "$sortie" | head -n1) », attendue : « $(head -n1 <<< "$attendu5") »)"
+		return 1
+	fi
+	lancer -- "$TP/top-ip.sh" -n 3 "$log"
+	if [ "$code" -ne 0 ] || [ "$(propre "$sortie")" != "$attendu3" ]; then
+		pourquoi="./top-ip.sh -n 3 FICHIER doit donner les 3 premières seulement (code $code, $(propre "$sortie" | wc -l) lignes)"
+		return 1
+	fi
+	local mauvais
+	for mauvais in "-n zero" "-n -4" "-x" "-n"; do
+		# shellcheck disable=SC2086
+		lancer -- "$TP/top-ip.sh" $mauvais "$log"
+		if [ "$code" -ne 2 ] || [ -z "$erreurs" ]; then
+			pourquoi="./top-ip.sh $mauvais FICHIER doit afficher un message sur la sortie d'erreur et rendre le code 2 (code obtenu : $code)"
+			return 1
+		fi
+	done
+	lancer -- "$TP/top-ip.sh" "$tmp/nexiste-pas.log"
+	if [ "$code" -ne 2 ]; then
+		pourquoi="avec un fichier qui n'existe pas : le code 2 (code obtenu : $code)"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-605
+ops605() {
+	script_correct ranger.sh || return 1
+	local d="$tmp/en vrac" etat1 etat2
+	mkdir -p "$d/vieux" "$d/images"
+	(
+		cd "$d" || exit 1
+		touch "photo 1.JPG" "logo.png" "Plan.Jpeg" "facture.pdf" "notes.txt" "ventes.CSV" "rapport final.docx" \
+			"archive.tar.gz" "sans-extension" -- "-tiret.png" ".cache" "vieux/garder.txt" "images/doublon.gif" "doublon.gif"
+		echo "ancien" > images/doublon.gif
+		echo "nouveau" > doublon.gif
+	)
+	chown -R "$ELEVE:" "$d"
+	lancer -- "$TP/ranger.sh" "$d"
+	if [ "$code" -ne 0 ]; then
+		pourquoi="./ranger.sh DOSSIER s'arrête avec le code $code (le nom du dossier a une espace : des guillemets ?) $(head -c 120 <<< "$erreurs")"
+		return 1
+	fi
+	local manque=() f
+	for f in "images/photo 1.JPG" images/logo.png images/Plan.Jpeg documents/facture.pdf documents/notes.txt \
+		documents/ventes.CSV "documents/rapport final.docx" autres/archive.tar.gz autres/sans-extension \
+		images/-tiret.png .cache vieux/garder.txt doublon.gif images/doublon.gif; do
+		[ -e "$d/$f" ] || manque+=("$f")
+	done
+	if [ "${#manque[@]}" -gt 0 ]; then
+		pourquoi="après le rangement, il manque : ${manque[*]:0:4}"
+		return 1
+	fi
+	if [ "$(cat "$d/images/doublon.gif")" != ancien ] || [ "$(cat "$d/doublon.gif")" != nouveau ]; then
+		pourquoi="un fichier a été écrasé : images/doublon.gif existait déjà, doublon.gif devait rester où il était"
+		return 1
+	fi
+	if [ -z "$erreurs" ]; then
+		pourquoi="doublon.gif n'a pas pu être rangé (images/doublon.gif existe) : il faut le signaler sur la sortie d'erreur"
+		return 1
+	fi
+	etat1=$(cd "$d" && find . | sort)
+	lancer -- "$TP/ranger.sh" "$d"
+	etat2=$(cd "$d" && find . | sort)
+	if [ "$code" -ne 0 ] || [ "$etat1" != "$etat2" ] || [[ $sortie != *"Rien à ranger."* ]]; then
+		pourquoi="lancé une deuxième fois, il ne doit rien changer, afficher « Rien à ranger. » et rendre 0 (code $code)"
+		return 1
+	fi
+	lancer -- "$TP/ranger.sh" "$tmp/nexiste-pas"
+	if [ "$code" -ne 2 ]; then
+		pourquoi="avec un dossier qui n'existe pas : un message sur la sortie d'erreur et le code 2 (code obtenu : $code)"
+		return 1
+	fi
+}
+
+# --------------------------------------------------------------- OPS-606
+ops606() {
+	script_correct sante.sh || return 1
+	local f="$TP/sante.sh" fonctions service="systemd-journald"
+	fonctions=$(grep -cE '^[[:space:]]*(function[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)' "$f")
+	if [ "$fonctions" -lt 3 ]; then
+		pourquoi="sante.sh doit avoir au moins trois fonctions (il en a $fonctions)"
+		return 1
+	fi
+	lancer -- "$f" -h
+	if [ "$code" -ne 0 ] || [[ $sortie$erreurs != *Utilisation* ]]; then
+		pourquoi="./sante.sh -h doit afficher l'aide (« Utilisation : … ») et rendre 0 (code $code)"
+		return 1
+	fi
+	lancer SERVICES="$service" MEMOIRE=1 -- "$f" -s 100
+	if [ "$code" -ne 0 ] || ! grep -q '^OK' <<< "$sortie" || grep -q '^ALERTE' <<< "$sortie"; then
+		pourquoi="SERVICES=$service MEMOIRE=1 ./sante.sh -s 100 : tout doit être OK, avec le code 0 (code $code, sortie : $(head -c 100 <<< "$sortie"))"
+		return 1
+	fi
+	if [ "$(grep -c '^OK' <<< "$sortie")" -lt 3 ]; then
+		pourquoi="il faut une ligne OK pour le disque, une par service, et une pour la mémoire (au moins 3 ici)"
+		return 1
+	fi
+	lancer SERVICES="$service service-imaginaire" MEMOIRE=1 -- "$f" -s 100
+	if [ "$code" -ne 1 ] || ! grep -q '^ALERTE.*service-imaginaire' <<< "$sortie"; then
+		pourquoi="un service inactif (SERVICES=\"$service service-imaginaire\") : une ligne « ALERTE … service-imaginaire … » et le code 1 (code $code)"
+		return 1
+	fi
+	lancer SERVICES="$service" MEMOIRE=1 -- "$f" -s 1
+	if [ "$code" -ne 1 ] || ! grep -q '^ALERTE' <<< "$sortie"; then
+		pourquoi="./sante.sh -s 1 : le disque est forcément rempli à plus de 1 % : une ALERTE et le code 1 (code $code)"
+		return 1
+	fi
+	lancer SERVICES="$service" MEMOIRE=99999999 -- "$f" -s 100
+	if [ "$code" -ne 1 ] || ! grep -q '^ALERTE' <<< "$sortie"; then
+		pourquoi="MEMOIRE=99999999 : la mémoire est forcément insuffisante : une ALERTE et le code 1 (code $code)"
+		return 1
+	fi
+	local mauvais
+	for mauvais in "-s abc" "-s 0" "-s 101" "-z"; do
+		# shellcheck disable=SC2086
+		lancer SERVICES="$service" MEMOIRE=1 -- "$f" $mauvais
+		if [ "$code" -ne 2 ]; then
+			pourquoi="./sante.sh $mauvais : mauvaise utilisation, le code doit être 2 (il est $code)"
+			return 1
+		fi
+	done
+	lancer SERVICES="$service" MEMOIRE=1 -- "$f" -s 100 -o "$tmp/bilan.txt"
+	if [ ! -f "$tmp/bilan.txt" ] || [ "$(cat "$tmp/bilan.txt")" != "$sortie" ]; then
+		pourquoi="./sante.sh -o FICHIER doit écrire dans FICHIER le même bilan qu'à l'écran"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"OPS-601|★  |Lire le script de sauvegarde"
+	"OPS-602|★  |bonjour.sh : un vrai script"
+	"OPS-603|★★ |ventes.sh : le chiffre d'affaires par ville"
+	"OPS-604|★★ |top-ip.sh : qui frappe le plus à la porte ?"
+	"OPS-605|★★ |ranger.sh : ranger sans rien casser"
+	"OPS-606|★★★|sante.sh : le gros script"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp06 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 6 · Rattrapage shell : les scripts de Mboa Market%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp06.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Les étapes du projet 2 à chaque connexion (posé par tp/projet2/installer.sh).
+[ -x /usr/local/lib/labo-projet2/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-projet2/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-projet2/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-projet2/dernier-score)
+fi
+printf '\n'
+printf '  %b%bProjet 2%b · Mboa Market : la boutique complète, de Compose à GitHub\n' "$cyan" "$gras" "$fin"
+printf '  %b──────────────────────────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+P2-01|★  |Le dépôt et les secrets, dès le début
+P2-02|★  |La base et Redis, sur le réseau back
+P2-03|★★ |L'API, construite par Compose
+P2-04|★  |Le site
+P2-05|★★ |Traefik en HTTPS, la seule porte
+P2-06|★★ |Une sauvegarde chaque minute
+P2-07|★★ |L'exercice d'incendie
+P2-08|★  |Le README et la licence
+P2-09|★★ |Sur GitHub, sans aucun secret
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les étapes en entier   : %bless /srv/mboamarket/tickets/projet2.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/mboa-market%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier projet2%b\n' "$gras" "$fin"

@@ -1,0 +1,8 @@
+# OPS-601 · Lire le script de sauvegarde : une réponse après chaque =  (exemple : 1=12)
+# Les questions : less /srv/mboamarket/tickets/tp06.md
+1=
+2=
+3=
+4=
+5=
+6=

@@ -1,0 +1,6 @@
+1=7
+2=3
+3=-n
+4=nettoyer
+5=JOURNAL
+6=2
