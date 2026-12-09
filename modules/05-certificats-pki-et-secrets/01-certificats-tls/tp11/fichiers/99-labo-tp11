@@ -1,0 +1,32 @@
+#!/bin/sh
+# Les tickets du TP 11 à chaque connexion (posé par tp/tp11/installer.sh).
+[ -x /usr/local/lib/labo-tp11/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp11/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp11/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp11/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 11%b · Certificats TLS : lire, surveiller, prévenir\n' "$cyan" "$gras" "$fin"
+printf '  %b──────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-1101|★  |Le certificat de ton application, lu avec openssl
+OPS-1102|★★ |Le script d'alerte, déployé par ton Ansible
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier  : %bless /srv/mboamarket/tickets/tp11.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/tp11%b\n' "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier tp11%b\n' "$gras" "$fin"

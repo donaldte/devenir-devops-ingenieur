@@ -61,15 +61,17 @@ flowchart TB
     end
     l1 --> l2 --> l3
     classDef publie fill:#1e3a5f,stroke:#0e7490,color:#ffffff,font-weight:bold
+    classDef encours fill:#e0f2fe,stroke:#0e7490,color:#0c4a6e,font-weight:bold
     classDef avenir fill:#f8fafc,stroke:#94a3b8,color:#475569,stroke-dasharray:4 3
     class m1,m2,m3,m4 publie
-    class m5,m6,m7,m8,m9,m10,m11 avenir
+    class m5 encours
+    class m6,m7,m8,m9,m10,m11 avenir
     style l1 fill:none,stroke:none
     style l2 fill:none,stroke:none
     style l3 fill:none,stroke:none
 ```
 
-<sub>En bleu : les modules publiés. En pointillés : les modules à venir.</sub>
+<sub>En bleu foncé : les modules publiés. En bleu clair : le module en cours. En pointillés : les modules à venir.</sub>
 
 | Module | Séances | Projet | Statut |
 |---|---|---|---|
@@ -77,7 +79,7 @@ flowchart TB
 | [2 · Conteneurs : Docker, Compose et Traefik](modules/02-conteneurs-docker-compose-et-traefik) | 3 | Projet 2 · ton application en production sur ton sous-domaine | Publié |
 | [3 · Git et CI/CD](modules/03-git-et-ci-cd) | 3 | Projet 3 · chaque release se déploie toute seule | Publié |
 | [4 · Automatiser les serveurs avec Ansible](modules/04-automatiser-les-serveurs-avec-ansible) | 3 | Projet 4 · ton serveur reconstruit en une commande | Publié |
-| [5 · Certificats, PKI et secrets](modules/05-certificats-pki-et-secrets) | 3 | Projet 5 · des certificats sans surprise | À venir |
+| [5 · Certificats, PKI et secrets](modules/05-certificats-pki-et-secrets) | 3 | Projet 5 · des certificats sans surprise | En cours |
 | [6 · Données, sauvegardes et montées de version](modules/06-donnees-sauvegardes-et-montees-de-version) | 6 | Projets 6 et 7 · des sauvegardes prouvées, une montée de version sans perte | À venir |
 | [7 · Infrastructure as Code avec Terraform](modules/07-infrastructure-as-code-avec-terraform) | 6 | Projet 8 · toute ton infrastructure en code | À venir |
 | [8 · Kubernetes, Helm et GitOps](modules/08-kubernetes-helm-et-gitops) | 12 | Projet 9 · ta plateforme Kubernetes en GitOps | À venir |
@@ -121,7 +123,15 @@ flowchart TB
 | 2 | [Ansible avancé : rôles, Vault et tests](modules/04-automatiser-les-serveurs-avec-ansible/02-ansible-avance-roles-vault-et-tests) | Exercice et défi |
 | 3 | [Atelier — Projet 4 : ton serveur reconstruit en une commande](modules/04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande) | Projet · 7 étapes |
 
-Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 5 à 11 sont listées sur la page de chaque module.
+### Module 5 · Certificats, PKI et secrets
+
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](modules/05-certificats-pki-et-secrets/01-certificats-tls) | TP 11 · 2 tickets |
+| 2 | PKI interne, mTLS et gestion des secrets | à venir |
+| 3 | Atelier — Projet 5 : des certificats sans surprise | à venir |
+
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 6 à 11 sont listées sur la page de chaque module.
 
 ## Projets
 

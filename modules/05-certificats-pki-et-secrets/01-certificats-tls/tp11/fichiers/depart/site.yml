@@ -1,0 +1,6 @@
+---
+- name: Surveiller les certificats
+  hosts: serveurs
+  become: true
+  roles:
+    - certificats

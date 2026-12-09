@@ -1,0 +1,12 @@
+---
+# OPS-1102 · À toi : les trois tâches du rôle.
+#
+#  1. /usr/local/bin/alerte-certificats : depuis templates/alerte-certificats.j2, droits 0755
+#     (module ansible.builtin.template) ;
+#  2. /etc/alerte-certificats.conf : depuis templates/alerte-certificats.conf.j2
+#     (module ansible.builtin.template) ;
+#  3. le lancement chaque matin à 7 h, en root, dans /etc/cron.d/alerte-certificats
+#     (module ansible.builtin.cron, avec cron_file: alerte-certificats).
+#
+# Remplace la ligne « [] » ci-dessous par tes tâches.
+[]

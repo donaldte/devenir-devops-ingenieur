@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Les sites que surveille alerte-certificats : un par ligne, nom ou nom:port.
+{% for site in certificats_sites %}
+{{ site }}
+{% endfor %}

@@ -1,0 +1,7 @@
+---
+# Le seuil d'alerte, en jours.
+certificats_seuil_jours: 20
+
+# Les sites à surveiller : un nom (port 443), ou nom:port.
+certificats_sites:
+  - boutique.@ELEVE@.@DOMAINE@

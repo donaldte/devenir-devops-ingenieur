@@ -80,4 +80,4 @@ Essaie d'abord sans regarder : fais les tickets, vérifie avec `labo-verifier`, 
 
 ---
 
-<sub>[← Séance 2 · Ansible avancé : rôles, Vault et tests](../02-ansible-avance-roles-vault-et-tests) · [Module 4](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Séance 2 · Ansible avancé : rôles, Vault et tests](../02-ansible-avance-roles-vault-et-tests) · [Module 4](../) · [Sommaire](../../../README.md#programme) · [Module 5, séance 1 · Certificats TLS : chaîne de confiance, ACME et Let's Encrypt →](../../05-certificats-pki-et-secrets/01-certificats-tls)</sub>

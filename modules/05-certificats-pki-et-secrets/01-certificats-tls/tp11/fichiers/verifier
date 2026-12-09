@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# labo-verifier tp11 : vérifie le TP 11 (certificats TLS : lire, surveiller, prévenir).
+#   sudo labo-verifier tp11           le détail, ticket par ticket
+#   sudo labo-verifier tp11 --court   une ligne pour « tp.sh notes » : tp11 1/2 OPS-1101=ok …
+#
+# OPS-1101 : il relit lui-même le certificat du site écrit dans ~/tp11/fiche.txt, et compare.
+# OPS-1102 : il regarde les trois fichiers déployés par le rôle, puis lance le script de l'élève sur
+# les deux serveurs de test (court.tp11.test:8441 doit déclencher une alerte, long.tp11.test:8442 non).
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp11" >&2
+	exit 1
+fi
+LIB=/usr/local/lib/labo-tp11
+VAR=/var/lib/labo-tp11
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 11 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+DOMAINE=$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)
+FICHE="$MAISON/tp11/fiche.txt"
+SCRIPT=/usr/local/bin/alerte-certificats
+CONF=/etc/alerte-certificats.conf
+CRON=/etc/cron.d/alerte-certificats
+
+# valeur CLÉ : ce que l'élève a écrit après « clé: » dans sa fiche
+valeur() { sed -n "s/^[[:space:]]*$1[[:space:]]*:[[:space:]]*//p" "$FICHE" 2> /dev/null | head -n 1 | sed 's/[[:space:]]*$//'; }
+minuscules() { tr '[:upper:]' '[:lower:]'; }
+# lignes FICHIER : ses lignes utiles (ni vides, ni commentaires)
+lignes() { grep -Ev '^[[:space:]]*(#|$)' "$1" 2> /dev/null; }
+
+# chaine_de SITE : ce que le serveur envoie (-showcerts) ; par son nom, sinon par 127.0.0.1
+chaine_de() {
+	local sortie
+	sortie=$(timeout 15 openssl s_client -connect "$1:443" -servername "$1" -showcerts < /dev/null 2> /dev/null)
+	if ! grep -q 'BEGIN CERTIFICATE' <<< "$sortie"; then
+		sortie=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "$1" -showcerts < /dev/null 2> /dev/null)
+	fi
+	printf '%s\n' "$sortie"
+}
+
+ops1101() {
+	[ -f "$FICHE" ] || {
+		pourquoi="pas de ~/tp11/fiche.txt (sudo labo-reinitialiser tp11 la remet)"
+		return 1
+	}
+	local site sortie feuille cn fin sans nombre ecrit jour vrai_jour
+	site=$(valeur site | minuscules | sed -E 's#^https?://##; s#/.*$##; s#:443$##')
+	case "$site" in
+	"")
+		pourquoi="la ligne « site: » de ta fiche est vide"
+		return 1
+		;;
+	"$ELEVE.$DOMAINE" | *".$ELEVE.$DOMAINE") ;;
+	*)
+		pourquoi="« $site » n'est pas un de tes sites : il doit finir par $ELEVE.$DOMAINE"
+		return 1
+		;;
+	esac
+	sortie=$(chaine_de "$site")
+	grep -q 'BEGIN CERTIFICATE' <<< "$sortie" || {
+		pourquoi="https://$site ne répond pas : relance ton application (cd ~/mboa-market && sudo docker compose up -d)"
+		return 1
+	}
+	feuille=$(awk '/BEGIN CERTIFICATE/ {p = 1} p {print} /END CERTIFICATE/ {exit}' <<< "$sortie")
+	cn=$(openssl x509 -noout -issuer -nameopt RFC2253 <<< "$feuille" | sed -n 's/.*CN=\([^,]*\).*/\1/p')
+	fin=$(openssl x509 -noout -enddate <<< "$feuille" | cut -d= -f2)
+	sans=$(openssl x509 -noout -ext subjectAltName <<< "$feuille" | grep -o 'DNS:[^, ]*' | cut -d: -f2 | minuscules | sort -u | tr '\n' ' ')
+	nombre=$(grep -c 'BEGIN CERTIFICATE' <<< "$sortie")
+
+	local cle
+	for cle in emetteur expire san chaine; do
+		[ -n "$(valeur "$cle")" ] || {
+			pourquoi="complète la ligne « $cle: » de ta fiche (~/tp11/fiche.txt)"
+			return 1
+		}
+	done
+	ecrit=$(valeur emetteur)
+	if [ -z "$cn" ] || ! grep -qiwF -- "$cn" <<< "$ecrit"; then
+		pourquoi="emetteur : « $ecrit » n'a pas signé ce certificat (la ligne issuer=, après CN=)"
+		return 1
+	fi
+	ecrit=$(valeur expire)
+	vrai_jour=$(date -u -d "$fin" +%F)
+	jour=""
+	[ -n "$ecrit" ] && jour=$(date -u -d "$ecrit" +%F 2> /dev/null)
+	if [ "$jour" != "$vrai_jour" ]; then
+		pourquoi="expire : « $ecrit » n'est pas la bonne date (la ligne notAfter=, recopiée telle quelle)"
+		return 1
+	fi
+	ecrit=$(valeur san | minuscules | tr ',;' '  ' | tr -s ' ' '\n' | sed 's/^dns://' | sed '/^$/d' | sort -u | tr '\n' ' ')
+	if [ "$ecrit" != "$sans" ]; then
+		pourquoi="san : il manque des noms, ou il y en a en trop (la section X509v3 Subject Alternative Name)"
+		return 1
+	fi
+	ecrit=$(valeur chaine | tr -cd '0-9')
+	if [ "$ecrit" != "$nombre" ]; then
+		pourquoi="chaine : compte les certificats envoyés par le serveur (-showcerts : les blocs BEGIN CERTIFICATE)"
+		return 1
+	fi
+}
+
+ops1102() {
+	[ -f "$SCRIPT" ] || {
+		pourquoi="pas encore de $SCRIPT (cd ~/tp11 && ansible-playbook site.yml -K)"
+		return 1
+	}
+	[ -x "$SCRIPT" ] || {
+		pourquoi="$SCRIPT n'est pas exécutable (mode: \"0755\" dans la tâche template)"
+		return 1
+	}
+	grep -qiE 'ansible managed|g[ée]r[ée] par ansible' "$SCRIPT" || {
+		pourquoi="$SCRIPT ne vient pas d'Ansible : garde la ligne « # {{ ansible_managed }} » en haut du template"
+		return 1
+	}
+	lignes "$CONF" | grep -qF "$ELEVE.$DOMAINE" || {
+		pourquoi="$CONF doit lister ton application (la variable certificats_sites du rôle)"
+		return 1
+	}
+	lignes "$CRON" | grep -q 'alerte-certificats' || {
+		pourquoi="pas de lancement dans $CRON (module cron, avec cron_file: alerte-certificats)"
+		return 1
+	}
+	"$LIB/serveurs-de-test" > /dev/null 2>&1 || {
+		pourquoi="les serveurs de test ne répondent pas (systemctl status labo-tp11-court)"
+		return 1
+	}
+	local debut sortie code
+	debut=$(date +%s)
+	sortie=$(timeout 30 "$SCRIPT" court.tp11.test:8441 2>&1)
+	code=$?
+	if [ "$code" = 124 ]; then
+		pourquoi="ton script ne s'arrête pas : openssl s_client attend une entrée, donne-lui < /dev/null"
+		return 1
+	fi
+	[ "$code" != 0 ] || {
+		pourquoi="alerte-certificats court.tp11.test:8441 doit prévenir et finir avec le code 1 (moins de 20 jours)"
+		return 1
+	}
+	grep -q 'court\.tp11\.test' <<< "$sortie" || {
+		pourquoi="l'alerte doit nommer le site : court.tp11.test"
+		return 1
+	}
+	journalctl --sync > /dev/null 2>&1 || true
+	journalctl -q --no-pager -t alerte-certificats --since "@$debut" 2> /dev/null | grep -q 'court\.tp11\.test' || {
+		pourquoi="pas d'alerte dans le journal : logger -t alerte-certificats \"…\" (sudo journalctl -t alerte-certificats)"
+		return 1
+	}
+	sortie=$(timeout 30 "$SCRIPT" long.tp11.test:8442 2>&1)
+	code=$?
+	[ "$code" = 0 ] || {
+		pourquoi="alerte-certificats long.tp11.test:8442 doit finir avec le code 0 (il reste plus de 20 jours)"
+		return 1
+	}
+}
+
+TICKETS=(
+	"OPS-1101|★  |Le certificat de ton application, lu avec openssl"
+	"OPS-1102|★★ |Le script d'alerte, déployé par ton Ansible"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("                ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="tp11 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 11 · Certificats TLS : lire, surveiller, prévenir%s   %s(%s, %s)%s\n\n' "$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp11.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

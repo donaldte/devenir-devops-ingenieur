@@ -1,0 +1,7 @@
+# OPS-1101 · Le certificat de ton application, lu avec openssl.
+# Complète chaque ligne après les deux-points (garde les noms à gauche).
+site: boutique.@ELEVE@.@DOMAINE@
+emetteur:
+expire:
+san:
+chaine:

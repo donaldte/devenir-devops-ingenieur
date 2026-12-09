@@ -4,15 +4,17 @@
 
 La chaîne de confiance TLS, ACME et Let's Encrypt, puis une PKI interne, le mTLS et la gestion des secrets.
 
-> **À venir.** Les supports, les TP et les corrections de ce module sont publiés après les séances.
+> **En cours.** Chaque séance est publiée ici après avoir été donnée.
 
 ## Séances
 
-| N° | Séance |
-|---|---|
-| 1 | Certificats TLS : chaîne de confiance, ACME et Let's Encrypt |
-| 2 | PKI interne, mTLS et gestion des secrets |
-| 3 | Atelier — Projet 5 : des certificats sans surprise |
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](01-certificats-tls) | TP 11 · 2 tickets |
+| 2 | PKI interne, mTLS et gestion des secrets | à venir |
+| 3 | Atelier — Projet 5 : des certificats sans surprise | à venir |
+
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction.
 
 ---
 

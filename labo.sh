@@ -77,6 +77,7 @@ titre_de() { # titre_de <dossier du kit>
 	tp08) echo "La boutique : réseaux, volumes, Compose" ;;
 	tp09) echo "Git en équipe : branches, rebase, revert, reflog, versions" ;;
 	tp10) echo "Ansible : inventaires, playbooks, idempotence" ;;
+	tp11) echo "Certificats TLS : lire, surveiller, prévenir" ;;
 	projet1) echo "Projet 1 · ton serveur durci et automatisé" ;;
 	projet2) echo "Projet 2 · la boutique complète en Docker Compose" ;;
 	projet4) echo "Projet 4 · Jenkins en HTTPS, par Ansible et GitHub Actions" ;;
@@ -246,7 +247,7 @@ preparer() {
 # ------------------------------------------------------------------ installer / reinitialiser
 avertir_domaine() {
 	case "$1" in
-	tp05 | projet1 | projet2 | projet4)
+	tp05 | tp11 | projet1 | projet2 | projet4)
 		if [ ! -s "$ETC/domaine" ]; then
 			printf '%sAttention : %s a besoin d'"'"'un nom de domaine qui pointe vers ta machine.%s\n' "$jaune" "$1" "$fin"
 			printf '   sudo ./labo.sh preparer --domaine mondomaine.com     (le guide : docs/nom-de-domaine.md)\n'

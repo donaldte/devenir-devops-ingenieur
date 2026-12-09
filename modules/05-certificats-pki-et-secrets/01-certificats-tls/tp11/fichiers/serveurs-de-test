@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Les deux serveurs HTTPS de test du TP 11, sur 127.0.0.1 seulement (posé par tp/tp11/installer.sh) :
+#   court.tp11.test:8441   un certificat qui expire dans 10 jours : le script de l'élève doit prévenir
+#   long.tp11.test:8442    un certificat qui expire dans 90 jours : rien d'alarmant
+# Refait un certificat quand il ne raconte plus cette histoire (le court a expiré, il reste moins de
+# 30 jours au long), redémarre les services, et remet les noms dans /etc/hosts s'ils ont disparu.
+set -euo pipefail
+export LC_ALL=C.UTF-8
+D=/usr/local/lib/labo-tp11/test
+install -d -m 755 "$D"
+
+refaits=0
+fabriquer() { # NOM JOURS
+	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days "$2" \
+		-subj "/O=Mboa Market (test)/CN=$1.tp11.test" -addext "subjectAltName=DNS:$1.tp11.test" \
+		-keyout "$D/$1.key" -out "$D/$1.pem" > /dev/null 2>&1
+	chmod 644 "$D/$1.key" "$D/$1.pem" # des clés de test, sans valeur
+	refaits=1
+}
+{ [ -f "$D/court.pem" ] && openssl x509 -noout -checkend 0 -in "$D/court.pem" > /dev/null 2>&1; } || fabriquer court 10
+{ [ -f "$D/long.pem" ] && openssl x509 -noout -checkend $((30 * 86400)) -in "$D/long.pem" > /dev/null 2>&1; } || fabriquer long 90
+
+# Les noms, vers 127.0.0.1 (et dans le modèle de cloud-init, qui réécrit /etc/hosts à chaque démarrage).
+ligne="127.0.0.1 court.tp11.test long.tp11.test # labo tp11"
+grep -q 'court\.tp11\.test' /etc/hosts || printf '%s\n' "$ligne" >> /etc/hosts
+for modele in /etc/cloud/templates/hosts.debian.tmpl /etc/cloud/templates/hosts.ubuntu.tmpl; do
+	if [ -f "$modele" ] && ! grep -q 'court\.tp11\.test' "$modele"; then
+		printf '%s\n' "$ligne" >> "$modele"
+	fi
+done
+
+for nom in court long; do
+	if [ "$refaits" = 1 ] || ! systemctl is-active --quiet "labo-tp11-$nom"; then
+		systemctl restart "labo-tp11-$nom"
+	fi
+done
+for port in 8441 8442; do
+	for _ in $(seq 1 20); do
+		if timeout 3 openssl s_client -connect "127.0.0.1:$port" < /dev/null 2> /dev/null | grep -q 'BEGIN CERTIFICATE'; then
+			continue 2
+		fi
+		sleep 0.5
+	done
+	exit 1
+done
