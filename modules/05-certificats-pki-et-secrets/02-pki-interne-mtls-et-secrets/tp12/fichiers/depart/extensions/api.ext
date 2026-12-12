@@ -1,0 +1,5 @@
+# Les extensions du certificat de api.mboa.internal (un serveur).
+basicConstraints = critical, CA:FALSE                     # ce n'est pas une autorité
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth                             # usage : serveur TLS
+subjectAltName = DNS:api.mboa.internal                   # le nom que vérifient les clients

@@ -128,7 +128,7 @@ flowchart TB
 | N° | Séance | Pratique |
 |---|---|---|
 | 1 | [Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](modules/05-certificats-pki-et-secrets/01-certificats-tls) | TP 11 · 2 tickets |
-| 2 | PKI interne, mTLS et gestion des secrets | à venir |
+| 2 | [PKI interne, mTLS et gestion des secrets](modules/05-certificats-pki-et-secrets/02-pki-interne-mtls-et-secrets) | TP 12 · 5 tickets |
 | 3 | Atelier — Projet 5 : des certificats sans surprise | à venir |
 
 Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 6 à 11 sont listées sur la page de chaque module.

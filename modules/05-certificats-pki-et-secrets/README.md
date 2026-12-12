@@ -11,7 +11,7 @@ La chaîne de confiance TLS, ACME et Let's Encrypt, puis une PKI interne, le mTL
 | N° | Séance | Pratique |
 |---|---|---|
 | 1 | [Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](01-certificats-tls) | TP 11 · 2 tickets |
-| 2 | PKI interne, mTLS et gestion des secrets | à venir |
+| 2 | [PKI interne, mTLS et gestion des secrets](02-pki-interne-mtls-et-secrets) | TP 12 · 5 tickets |
 | 3 | Atelier — Projet 5 : des certificats sans surprise | à venir |
 
 Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction.

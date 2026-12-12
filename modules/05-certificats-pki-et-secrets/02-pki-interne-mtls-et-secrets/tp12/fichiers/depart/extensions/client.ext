@@ -1,0 +1,4 @@
+# Les extensions d'un certificat client (mTLS) : il prouve QUI se connecte.
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = clientAuth                             # usage : client TLS, et rien d'autre

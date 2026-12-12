@@ -1,0 +1,6 @@
+# Les extensions de l'autorité intermédiaire (subordonnée), signée par la racine.
+basicConstraints = critical, CA:TRUE, pathlen:0          # une autorité, qui ne peut pas créer d'autre autorité sous elle
+keyUsage = critical, keyCertSign, cRLSign                 # elle signe des certificats et des listes de révocation
+nameConstraints = critical, permitted;DNS:mboa.internal   # elle ne peut signer QUE mboa.internal et ses sous-domaines
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always

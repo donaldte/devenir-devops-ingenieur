@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# labo-verifier tp12 : vérifie le TP 12 (la PKI de Mboa Market : HTTPS et mTLS).
+#   sudo labo-verifier tp12           le détail, ticket par ticket
+#   sudo labo-verifier tp12 --court   une ligne pour « tp.sh notes » : tp12 3/5 OPS-1201=ok …
+# Il lit les certificats de ~/tp12 avec openssl, puis interroge les conteneurs sur 127.0.0.1:8443 et 8444.
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp12" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp12
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 12 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+T="$MAISON/tp12"
+RACINE="$T/ca/racine.crt"
+INTER="$T/ca/intermediaire.crt"
+
+ext() { openssl x509 -in "$1" -noout -ext "$2" 2> /dev/null; }
+mode() { stat -c %a "$1" 2> /dev/null; }
+verifie() { openssl verify -CAfile "$RACINE" -untrusted "$INTER" "$@" > /dev/null 2>&1; }
+# appel NOM PORT [options curl…] : le code HTTP renvoyé par https://NOM:PORT, vérifié avec la seule racine
+appel() {
+	local nom=$1 port=$2
+	shift 2
+	curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$nom:$port:127.0.0.1" \
+		--cacert "$RACINE" "$@" "https://$nom:$port/" 2> /dev/null
+}
+
+ops1201() {
+	[ -f "$RACINE" ] || {
+		pourquoi="pas de ~/tp12/ca/racine.crt"
+		return 1
+	}
+	openssl verify -CAfile "$RACINE" "$RACINE" > /dev/null 2>&1 || {
+		pourquoi="racine.crt n'est pas auto-signée (openssl req -x509)"
+		return 1
+	}
+	ext "$RACINE" basicConstraints | grep -q 'CA:TRUE' || {
+		pourquoi="racine.crt n'est pas une autorité : basicConstraints=critical,CA:TRUE"
+		return 1
+	}
+	case "$(mode "$T/ca/racine.key")" in
+	600 | 400) ;;
+	"")
+		pourquoi="pas de ~/tp12/ca/racine.key"
+		return 1
+		;;
+	*)
+		pourquoi="la clé de la racine est lisible par d'autres : chmod 600 ca/racine.key"
+		return 1
+		;;
+	esac
+}
+
+ops1202() {
+	[ -f "$INTER" ] || {
+		pourquoi="pas de ~/tp12/ca/intermediaire.crt"
+		return 1
+	}
+	openssl verify -CAfile "$RACINE" "$INTER" > /dev/null 2>&1 || {
+		pourquoi="intermediaire.crt n'est pas signée par ta racine (-CA racine.crt -CAkey racine.key)"
+		return 1
+	}
+	ext "$INTER" basicConstraints | grep -q 'CA:TRUE, pathlen:0' || {
+		pourquoi="il manque CA:TRUE, pathlen:0 (-extfile ../extensions/intermediaire.ext)"
+		return 1
+	}
+	ext "$INTER" nameConstraints | grep -q 'DNS:mboa.internal' || {
+		pourquoi="il manque la contrainte de noms DNS:mboa.internal (-extfile ../extensions/intermediaire.ext)"
+		return 1
+	}
+	case "$(mode "$T/ca/intermediaire.key")" in
+	600 | 400) ;;
+	*)
+		pourquoi="la clé de l'intermédiaire doit être en 600 : chmod 600 ca/intermediaire.key"
+		return 1
+		;;
+	esac
+}
+
+ops1203() {
+	local crt="$T/serveurs/web.crt" chaine="$T/serveurs/web-chaine.crt"
+	[ -f "$crt" ] || {
+		pourquoi="pas de ~/tp12/serveurs/web.crt"
+		return 1
+	}
+	verifie "$crt" || {
+		pourquoi="web.crt ne se vérifie pas jusqu'à ta racine (signé par l'intermédiaire ?)"
+		return 1
+	}
+	ext "$crt" subjectAltName | grep -q 'DNS:web\.mboa\.internal' || {
+		pourquoi="le SAN de web.crt doit contenir DNS:web.mboa.internal (-extfile ../extensions/web.ext)"
+		return 1
+	}
+	ext "$crt" extendedKeyUsage | grep -q 'TLS Web Server Authentication' || {
+		pourquoi="web.crt doit avoir l'usage serverAuth (-extfile ../extensions/web.ext)"
+		return 1
+	}
+	[ "$(grep -c 'BEGIN CERTIFICATE' "$chaine" 2> /dev/null)" = 2 ] || {
+		pourquoi="web-chaine.crt doit contenir web.crt puis l'intermédiaire : cat web.crt ../ca/intermediaire.crt > web-chaine.crt"
+		return 1
+	}
+}
+
+ops1204() {
+	local code
+	code=$(appel web.mboa.internal 8443)
+	case "$code" in
+	200) ;;
+	000)
+		pourquoi="https://web.mboa.internal:8443 ne répond pas avec un certificat vérifié par ta racine (docker compose ps, docker compose logs web)"
+		return 1
+		;;
+	*)
+		pourquoi="https://web.mboa.internal:8443 répond $code au lieu de 200"
+		return 1
+		;;
+	esac
+}
+
+ops1205() {
+	local crt="$T/clients/alice.crt" code
+	[ -f "$crt" ] || {
+		pourquoi="pas de ~/tp12/clients/alice.crt"
+		return 1
+	}
+	verifie -purpose sslclient "$crt" || {
+		pourquoi="alice.crt doit être signé par l'intermédiaire, avec l'usage clientAuth (-extfile ../extensions/client.ext)"
+		return 1
+	}
+	code=$(appel api.mboa.internal 8444)
+	[ "$code" = 400 ] || [ "$code" = 000 ] || {
+		pourquoi="sans certificat client, api.mboa.internal répond $code : il faut ssl_verify_client on (docker compose restart api)"
+		return 1
+	}
+	code=$(appel api.mboa.internal 8444 --cert "$crt" --key "$T/clients/alice.key")
+	[ "$code" = 200 ] || {
+		pourquoi="avec le certificat d'alice, api.mboa.internal répond $code au lieu de 200 (serveurs/ca-chaine.crt, api-chaine.crt, docker compose ps)"
+		return 1
+	}
+}
+
+TICKETS=(
+	"OPS-1201|★  |La racine de Mboa Market"
+	"OPS-1202|★★ |L'autorité intermédiaire, limitée à mboa.internal"
+	"OPS-1203|★  |Le certificat de web.mboa.internal"
+	"OPS-1204|★★ |web.mboa.internal en HTTPS, dans un conteneur"
+	"OPS-1205|★★★|mTLS : api.mboa.internal exige un certificat client"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("                ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+ligne="tp12 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 12 · La PKI de Mboa Market : HTTPS et mTLS%s   %s(%s, %s)%s\n\n' "$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp12.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

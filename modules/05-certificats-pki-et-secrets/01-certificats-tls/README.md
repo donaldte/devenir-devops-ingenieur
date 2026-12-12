@@ -47,4 +47,4 @@ Les tickets complets : sur ta machine, `/srv/mboamarket/tickets/tp11.md` (ils s'
 
 ---
 
-<sub>[← Module 4, séance 3 · Atelier — Projet 4 : ton serveur reconstruit en une commande](../../04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande) · [Module 5](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Module 4, séance 3 · Atelier — Projet 4 : ton serveur reconstruit en une commande](../../04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande) · [Module 5](../) · [Sommaire](../../../README.md#programme) · [Séance 2 · PKI interne, mTLS et gestion des secrets →](../02-pki-interne-mtls-et-secrets)</sub>
