@@ -45,6 +45,10 @@ Les tickets complets : sur ta machine, `/srv/mboamarket/tickets/tp11.md` (ils s'
 - Ansible est installé par le TP s'il manque : le paquet `ansible-core` d'Ubuntu.
 - Les démonstrations du cours (chiffrer avec AES, une paire de clés RSA, signer, lire un certificat et sa chaîne) sont dans le support, à refaire dans ton terminal.
 
+## Correction
+
+Essaie d'abord sans regarder : fais les tickets, vérifie avec `labo-verifier`, puis compare avec [la correction](correction/).
+
 ---
 
 <sub>[← Module 4, séance 3 · Atelier — Projet 4 : ton serveur reconstruit en une commande](../../04-automatiser-les-serveurs-avec-ansible/03-projet-4-serveur-reconstruit-en-une-commande) · [Module 5](../) · [Sommaire](../../../README.md#programme) · [Séance 2 · PKI interne, mTLS et gestion des secrets →](../02-pki-interne-mtls-et-secrets)</sub>

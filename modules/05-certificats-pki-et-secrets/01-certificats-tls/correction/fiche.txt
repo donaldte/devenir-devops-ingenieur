@@ -1,0 +1,6 @@
+# OPS-1101 · Un exemple : tes valeurs à toi sont celles que montre ton serveur.
+site: boutique.alice.formationdevops.xyz
+emetteur: R11
+expire: Feb 24 21:13:05 2027 GMT
+san: boutique.alice.formationdevops.xyz
+chaine: 2

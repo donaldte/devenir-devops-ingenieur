@@ -1,0 +1,25 @@
+---
+- name: Le script d'alerte
+  ansible.builtin.template:
+    src: alerte-certificats.j2
+    dest: /usr/local/bin/alerte-certificats
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Les sites à surveiller
+  ansible.builtin.template:
+    src: alerte-certificats.conf.j2
+    dest: /etc/alerte-certificats.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Chaque matin à 7 h
+  ansible.builtin.cron:
+    name: alerte des certificats
+    cron_file: alerte-certificats
+    user: root
+    minute: "0"
+    hour: "7"
+    job: /usr/local/bin/alerte-certificats

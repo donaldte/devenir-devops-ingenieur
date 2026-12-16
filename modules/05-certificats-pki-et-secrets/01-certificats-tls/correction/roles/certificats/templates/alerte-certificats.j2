@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Prévient quand un certificat expire dans moins de {{ certificats_seuil_jours }} jours.
+#   alerte-certificats [nom[:port] …]     sans argument : les sites de /etc/alerte-certificats.conf
+set -uo pipefail
+
+seuil={{ certificats_seuil_jours }}
+
+if [ "$#" -gt 0 ]; then
+	sites=("$@")
+else
+	mapfile -t sites < <(grep -Ev '^[[:space:]]*(#|$)' /etc/alerte-certificats.conf)
+fi
+
+alertes=0
+for site in "${sites[@]}"; do
+	nom=${site%%:*}
+	port=443
+	[[ $site == *:* ]] && port=${site##*:}
+
+	# 1. La date de fin : notAfter=Mar  9 12:00:00 2027 GMT → Mar  9 12:00:00 2027 GMT
+	fin=$(timeout 10 openssl s_client -connect "$nom:$port" -servername "$nom" < /dev/null 2> /dev/null |
+		openssl x509 -noout -enddate 2> /dev/null | cut -d= -f2)
+
+	if [ -z "$fin" ]; then
+		message="$site : aucun certificat lu (le site répond-il ?)"
+	else
+		# 2. Les jours qui restent : deux dates en secondes depuis 1970, et la différence
+		jours=$((($(date -d "$fin" +%s) - $(date +%s)) / 86400))
+		if [ "$jours" -ge "$seuil" ]; then
+			echo "OK      $site : $jours jours ($fin)"
+			continue
+		fi
+		message="$site : le certificat expire dans $jours jours ($fin)"
+	fi
+
+	# 3. Prévenir : dans le journal, et sur la sortie d'erreur
+	logger -t alerte-certificats -p user.warning "$message"
+	echo "ALERTE  $message" >&2
+	alertes=$((alertes + 1))
+done
+
+[ "$alertes" -eq 0 ]
