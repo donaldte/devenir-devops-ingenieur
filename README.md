@@ -63,8 +63,7 @@ flowchart TB
     classDef publie fill:#1e3a5f,stroke:#0e7490,color:#ffffff,font-weight:bold
     classDef encours fill:#e0f2fe,stroke:#0e7490,color:#0c4a6e,font-weight:bold
     classDef avenir fill:#f8fafc,stroke:#94a3b8,color:#475569,stroke-dasharray:4 3
-    class m1,m2,m3,m4 publie
-    class m5 encours
+    class m1,m2,m3,m4,m5 publie
     class m6,m7,m8,m9,m10,m11 avenir
     style l1 fill:none,stroke:none
     style l2 fill:none,stroke:none
@@ -79,7 +78,7 @@ flowchart TB
 | [2 · Conteneurs : Docker, Compose et Traefik](modules/02-conteneurs-docker-compose-et-traefik) | 3 | Projet 2 · ton application en production sur ton sous-domaine | Publié |
 | [3 · Git et CI/CD](modules/03-git-et-ci-cd) | 3 | Projet 3 · chaque release se déploie toute seule | Publié |
 | [4 · Automatiser les serveurs avec Ansible](modules/04-automatiser-les-serveurs-avec-ansible) | 3 | Projet 4 · ton serveur reconstruit en une commande | Publié |
-| [5 · Certificats, PKI et secrets](modules/05-certificats-pki-et-secrets) | 3 | Projet 5 · des certificats sans surprise | En cours |
+| [5 · Certificats, PKI et secrets](modules/05-certificats-pki-et-secrets) | 3 | Projet 5 · des certificats sans surprise | Publié |
 | [6 · Données, sauvegardes et montées de version](modules/06-donnees-sauvegardes-et-montees-de-version) | 6 | Projets 6 et 7 · des sauvegardes prouvées, une montée de version sans perte | À venir |
 | [7 · Infrastructure as Code avec Terraform](modules/07-infrastructure-as-code-avec-terraform) | 6 | Projet 8 · toute ton infrastructure en code | À venir |
 | [8 · Kubernetes, Helm et GitOps](modules/08-kubernetes-helm-et-gitops) | 12 | Projet 9 · ta plateforme Kubernetes en GitOps | À venir |
@@ -129,7 +128,7 @@ flowchart TB
 |---|---|---|
 | 1 | [Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](modules/05-certificats-pki-et-secrets/01-certificats-tls) | TP 11 · 2 tickets |
 | 2 | [PKI interne, mTLS et gestion des secrets](modules/05-certificats-pki-et-secrets/02-pki-interne-mtls-et-secrets) | TP 12 · 5 tickets |
-| 3 | Atelier — Projet 5 : des certificats sans surprise | à venir |
+| 3 | [Atelier — Projet 5 : des certificats sans surprise](modules/05-certificats-pki-et-secrets/03-projet-5-des-certificats-sans-surprise) | Projet · 9 étapes |
 
 Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 6 à 11 sont listées sur la page de chaque module.
 
@@ -228,7 +227,24 @@ flowchart LR
     ca["Autorité de certification<br/>clé chiffrée par Vault"] -. "signe le keystore" .-> j1 & j2
 ```
 
-Les projets suivants, du projet 5 au projet final, sont publiés avec leurs modules.
+### Projet 5 — Des certificats sans surprise
+
+Ta machine a sa propre PKI, limitée à tes noms ; Jenkins émet et révoque les certificats par deux
+pipelines ; ta racine est installée sur ton poste, et ton Jenkins a son cadenas. Ansible ne fabrique plus
+le certificat : il insère celui que la PKI a livré. Puis un incident : une clé compromise, révoquée,
+remplacée, réinsérée. [Module 5, séance 3](modules/05-certificats-pki-et-secrets/03-projet-5-des-certificats-sans-surprise)
+
+```mermaid
+flowchart LR
+    dev([Toi]) -- "Build with Parameters<br/>CN, SAN, type, durée, renouveler" --> jenkins["Jenkins<br/>pki-emettre · pki-revoquer"]
+    jenkins -- "sudo -u pki" --> pki["La PKI de la machine<br/>racine hors ligne · intermédiaire<br/>noms limités"]
+    pki -- "livre clé, certificat, chaîne" --> ansible["Ansible<br/>contrôle, puis insère"]
+    ansible --> ks["Jenkins HTTPS :8443<br/>keystore avec la chaîne"]
+    poste(["Ton poste<br/>la racine dans le magasin de la machine"]) -- "le cadenas" --> ks
+    pki -. "CRL, renouvellement<br/>chaque nuit" .-> pki
+```
+
+Les projets suivants, du projet 6 au projet final, sont publiés avec leurs modules.
 
 ## Le laboratoire
 

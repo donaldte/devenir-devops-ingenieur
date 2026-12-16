@@ -2,7 +2,7 @@
 # labo.sh : le labo de la formation « Devenir DevOps », sur ta propre machine Ubuntu 24.04.
 #
 #   sudo ./labo.sh preparer [prénom] [--domaine DOMAINE]   une fois : ton compte, le nom de la machine, ton domaine
-#   sudo ./labo.sh installer <tp>                          installe un TP ou un projet (tp01 … tp10, projet1, projet2, projet4)
+#   sudo ./labo.sh installer <tp>                          installe un TP ou un projet (tp01 … tp12, projet1, projet2, projet4, projet5)
 #   sudo ./labo.sh reinitialiser <tp>                      remet un TP à zéro (ton travail est mis de côté, pas effacé)
 #   ./labo.sh liste                                        les TP et les projets, module par module
 #
@@ -82,6 +82,7 @@ titre_de() { # titre_de <dossier du kit>
 	projet1) echo "Projet 1 · ton serveur durci et automatisé" ;;
 	projet2) echo "Projet 2 · la boutique complète en Docker Compose" ;;
 	projet4) echo "Projet 4 · Jenkins en HTTPS, par Ansible et GitHub Actions" ;;
+	projet5) echo "Projet 5 · la PKI de ta machine, ses pipelines, et Jenkins qui insère son certificat" ;;
 	*) sed -n '2s/^#[[:space:]]*//p' "$1/installer.sh" ;;
 	esac
 }
@@ -248,7 +249,7 @@ preparer() {
 # ------------------------------------------------------------------ installer / reinitialiser
 avertir_domaine() {
 	case "$1" in
-	tp05 | tp11 | projet1 | projet2 | projet4)
+	tp05 | tp11 | projet1 | projet2 | projet4 | projet5)
 		if [ ! -s "$ETC/domaine" ]; then
 			printf '%sAttention : %s a besoin d'"'"'un nom de domaine qui pointe vers ta machine.%s\n' "$jaune" "$1" "$fin"
 			printf '   sudo ./labo.sh preparer --domaine mondomaine.com     (le guide : docs/nom-de-domaine.md)\n'
@@ -269,7 +270,7 @@ installer() {
 	local tp option="${2:-}" kit d
 	local options=()
 	tp=$(normaliser "$1")
-	[[ $tp =~ $NOM_TP ]] || erreur "« $1 » : donne un TP (tp01 … tp10) ou un projet (projet1, projet2, projet4). La liste : ./labo.sh liste"
+	[[ $tp =~ $NOM_TP ]] || erreur "« $1 » : donne un TP (tp01 … tp12) ou un projet (projet1, projet2, projet4, projet5). La liste : ./labo.sh liste"
 	kit=$(kit_de "$tp") || erreur "pas de $tp dans ce dépôt. La liste : ./labo.sh liste"
 	verifier_machine
 	avertir_domaine "$tp"

@@ -1,0 +1,100 @@
+# Une PKI de test, sans valeur, juste pour Molecule (elle disparaît avec lui) : une racine, une
+# intermédiaire, et le certificat de Jenkins qu'elle signe. Puis la livraison dans le conteneur,
+# là où la vraie PKI livre : le rôle n'a plus qu'à l'insérer.
+- name: Une PKI de test, sur le contrôleur
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    dossier: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    domaine: jenkins.test.formationdevops.xyz
+  tasks:
+    - name: Les clés de la racine, de l'intermédiaire et de Jenkins
+      community.crypto.openssl_privatekey:
+        path: "{{ dossier }}/{{ item }}.key"
+        type: ECC
+        curve: secp256r1
+      loop: [racine-test, intermediaire-test, jenkins]
+
+    - name: La demande de la racine
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ dossier }}/racine-test.key"
+        common_name: Racine de test
+        use_common_name_for_san: false
+        basic_constraints: ["CA:TRUE"]
+        basic_constraints_critical: true
+        key_usage: [keyCertSign, cRLSign]
+        key_usage_critical: true
+      register: jenkins_test_csr_racine
+      changed_when: false
+
+    - name: La racine, signée par elle-même
+      community.crypto.x509_certificate:
+        path: "{{ dossier }}/racine-test.crt"
+        csr_content: "{{ jenkins_test_csr_racine.csr }}"
+        privatekey_path: "{{ dossier }}/racine-test.key"
+        provider: selfsigned
+
+    - name: La demande de l'intermédiaire
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ dossier }}/intermediaire-test.key"
+        common_name: Intermediaire de test
+        use_common_name_for_san: false
+        basic_constraints: ["CA:TRUE", "pathlen:0"]
+        basic_constraints_critical: true
+        key_usage: [keyCertSign, cRLSign]
+        key_usage_critical: true
+      register: jenkins_test_csr_intermediaire
+      changed_when: false
+
+    - name: L'intermédiaire, signée par la racine
+      community.crypto.x509_certificate:
+        path: "{{ dossier }}/intermediaire-test.crt"
+        csr_content: "{{ jenkins_test_csr_intermediaire.csr }}"
+        provider: ownca
+        ownca_path: "{{ dossier }}/racine-test.crt"
+        ownca_privatekey_path: "{{ dossier }}/racine-test.key"
+
+    - name: La demande de Jenkins
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ dossier }}/jenkins.key"
+        common_name: "{{ domaine }}"
+        subject_alt_name: ["DNS:{{ domaine }}"]
+        key_usage: [digitalSignature]
+        key_usage_critical: true
+        extended_key_usage: [serverAuth]
+      register: jenkins_test_csr
+      changed_when: false
+
+    - name: Le certificat de Jenkins, signé par l'intermédiaire
+      community.crypto.x509_certificate:
+        path: "{{ dossier }}/jenkins.crt"
+        csr_content: "{{ jenkins_test_csr.csr }}"
+        provider: ownca
+        ownca_path: "{{ dossier }}/intermediaire-test.crt"
+        ownca_privatekey_path: "{{ dossier }}/intermediaire-test.key"
+        ownca_not_after: +30d
+
+- name: La livraison, dans le conteneur, comme le ferait la PKI
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    dossier: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    livraison: /srv/pki/emis/jenkins.test.formationdevops.xyz
+  tasks:
+    - name: Le dossier de livraison
+      ansible.builtin.file:
+        path: "{{ livraison }}"
+        state: directory
+        mode: "0755"
+
+    - name: La clé, le certificat et la chaîne
+      ansible.builtin.copy:
+        src: "{{ dossier }}/{{ item.src }}"
+        dest: "{{ livraison }}/{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: jenkins.key, dest: cle.pem, mode: "0600" }
+        - { src: jenkins.crt, dest: certificat.pem, mode: "0644" }
+        - { src: intermediaire-test.crt, dest: chaine.pem, mode: "0644" }

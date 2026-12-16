@@ -1,0 +1,20 @@
+- name: Java et Jenkins, comme en production
+  hosts: all
+  become: true
+  vars:
+    java_packages:
+      - openjdk-25-jre-headless
+    jenkins_domaine: jenkins.test.formationdevops.xyz
+    jenkins_admin_mot_de_passe: mot-de-passe-de-test
+    jenkins_keystore_mot_de_passe: keystore-de-test
+    # Là où prepare.yml a livré le certificat de test, comme le ferait la PKI.
+    jenkins_certificat_dossier: /srv/pki/emis/jenkins.test.formationdevops.xyz
+    jenkins_ouvrir_pare_feu: false
+  pre_tasks:
+    - name: La liste des paquets, à jour (le rôle Java ne le fait pas)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+  roles:
+    - geerlingguy.java
+    - jenkins

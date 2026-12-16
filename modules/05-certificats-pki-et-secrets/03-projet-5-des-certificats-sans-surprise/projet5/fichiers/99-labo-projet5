@@ -1,0 +1,39 @@
+#!/bin/sh
+# Les étapes du projet 5 à chaque connexion (posé par tp/projet5/installer.sh).
+[ -x /usr/local/lib/labo-projet5/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-projet5/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-projet5/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-projet5/dernier-score)
+fi
+printf '\n'
+printf '  %b%bProjet 5%b · des certificats sans surprise : ta PKI, ses pipelines, et Jenkins\n' "$cyan" "$gras" "$fin"
+printf '  %b──────────────────────────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+P5-01|★  |La PKI sur ta machine
+P5-02|★★ |La racine et l'intermédiaire
+P5-03|★  |Jenkins sait faire des pipelines
+P5-04|★★ |Le pipeline d'émission, trois types
+P5-05|★★ |La racine sur ton poste, et le certificat de ton Jenkins
+P5-06|★★ |Ansible n'invente plus de certificat : il l'insère
+P5-07|★★ |Le pipeline de révocation
+P5-08|★★★|L'incident : la clé de Jenkins a fuité
+P5-09|★  |Le renouvellement, sans y penser
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les étapes en entier   : %bless /srv/mboamarket/tickets/projet5.md%b\n' "$gras" "$fin"
+printf '  Tes dossiers           : %bcd ~/mboa-pki%b et %bcd ~/mboa-jenkins%b\n' "$gras" "$fin" "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier projet5%b\n' "$gras" "$fin"

@@ -1,0 +1,21 @@
+// Écrit par Ansible (rôle jenkins) : à chaque démarrage, le compte admin, le bandeau et l'adresse.
+import jenkins.model.Jenkins
+import jenkins.model.JenkinsLocationConfiguration
+import hudson.security.HudsonPrivateSecurityRealm
+import hudson.security.FullControlOnceLoggedInAuthorizationStrategy
+
+def jenkins = Jenkins.get()
+
+def comptes = new HudsonPrivateSecurityRealm(false)
+comptes.createAccount('{{ jenkins_admin }}', '{{ jenkins_admin_mot_de_passe }}')
+jenkins.setSecurityRealm(comptes)
+
+def droits = new FullControlOnceLoggedInAuthorizationStrategy()
+droits.setAllowAnonymousRead(false)
+jenkins.setAuthorizationStrategy(droits)
+jenkins.setSystemMessage('{{ jenkins_message }}')
+jenkins.save()
+
+def adresse = JenkinsLocationConfiguration.get()
+adresse.setUrl('https://{{ jenkins_domaine }}:{{ jenkins_port }}/')
+adresse.save()

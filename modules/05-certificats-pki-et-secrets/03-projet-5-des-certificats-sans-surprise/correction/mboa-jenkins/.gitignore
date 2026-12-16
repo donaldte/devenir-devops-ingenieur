@@ -1,0 +1,4 @@
+# Les rôles téléchargés : ansible-galaxy install -r requirements.yml les remet.
+galaxy/
+# Le cache d'ansible-lint et de Molecule.
+.ansible/

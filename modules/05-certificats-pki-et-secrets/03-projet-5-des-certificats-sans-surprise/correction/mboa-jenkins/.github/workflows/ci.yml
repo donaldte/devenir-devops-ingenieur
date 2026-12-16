@@ -1,0 +1,66 @@
+# La CI : à chaque pull request, et sur main. Relire (ansible-lint), puis tester (Molecule).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ansible-lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Les outils
+        run: pip install ansible-core==2.21.7 cryptography==50.0.2 ansible-lint==26.11.1
+
+      - name: Les collections et le rôle de Galaxy
+        run: ansible-galaxy install -r requirements.yml
+
+      - name: Le coffre est chiffré
+        run: |
+          if ! head -n 1 group_vars/all/vault.yml | grep -q "^\$ANSIBLE_VAULT"; then
+            echo "::error file=group_vars/all/vault.yml::le coffre n'est pas chiffré : ansible-vault encrypt group_vars/all/vault.yml"
+            exit 1
+          fi
+
+      # Le certificat de Jenkins vient de la PKI : plus aucune clé ne doit vivre dans ce dépôt.
+      - name: Aucune clé privée en clair dans le dépôt
+        run: |
+          if git grep -l -e "-----BEGIN .*PRIVATE KEY-----"; then
+            echo "::error::une clé privée en clair est dans le dépôt"
+            exit 1
+          fi
+
+      - name: ansible-lint
+        run: ansible-lint
+
+  molecule:
+    name: Molecule
+    needs: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Les outils
+        run: pip install ansible-core==2.21.7 cryptography==50.0.2 molecule==26.12.0 "molecule-plugins[docker]==26.11.0"
+
+      - name: Les collections et le rôle de Galaxy
+        run: ansible-galaxy install -r requirements.yml
+
+      - name: molecule test
+        working-directory: roles/jenkins
+        run: molecule test

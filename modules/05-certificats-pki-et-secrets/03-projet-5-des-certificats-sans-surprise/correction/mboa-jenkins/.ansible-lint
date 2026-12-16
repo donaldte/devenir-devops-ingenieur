@@ -1,0 +1,3 @@
+# ansible-lint relit notre code, pas celui qu'on télécharge.
+exclude_paths:
+  - galaxy/

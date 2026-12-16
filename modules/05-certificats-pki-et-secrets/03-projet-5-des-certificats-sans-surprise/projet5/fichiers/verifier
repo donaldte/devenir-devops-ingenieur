@@ -1,0 +1,360 @@
+#!/usr/bin/env bash
+# labo-verifier projet5 : vérifie le projet 5 (des certificats sans surprise : la PKI, ses pipelines,
+# et Jenkins qui insère le certificat livré).
+#   sudo labo-verifier projet5           le détail, étape par étape
+#   sudo labo-verifier projet5 --court   une ligne pour « tp.sh notes » : projet5 3/9 P5-01=ok …
+#
+# Il ne change rien : il lit /srv/pki (sans jamais afficher une clé), ~/mboa-pki, ~/mboa-jenkins,
+# les jobs de Jenkins, et parle à Jenkins en HTTPS comme le ferait un navigateur.
+# shellcheck disable=SC2088  # « ~/mboa-pki » : du texte pour l'élève, pas un chemin à développer
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier projet5" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-projet5
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le projet 5 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+BASE=$(cat /etc/labo/domaine 2> /dev/null || echo formationdevops.xyz)
+ESPACE="$ELEVE.$BASE"
+DOMAINE="jenkins.$ESPACE"
+PKI=/srv/pki
+PKI_DEPOT="$MAISON/mboa-pki"
+ANSIBLE_DEPOT="$MAISON/mboa-jenkins"
+JOBS=/var/lib/jenkins/jobs
+
+# --------------------------------------------------------------- outils
+g() { # g DÉPÔT COMMANDE… : git, en lecture
+	local depot=$1
+	shift
+	git -c safe.directory='*' -C "$depot" "$@" 2> /dev/null
+}
+info() { sed -n "s/^$2=//p" "$1" 2> /dev/null | head -n 1; }
+
+# Les builds réels d'un job : « trace=jenkins-pki-emettre-12 » ne compte que si le build 12 existe.
+build_reel() { # build_reel JOB TRACE
+	local numero=${2##*-}
+	[[ $2 == "jenkins-$1-"* ]] && [[ $numero =~ ^[0-9]+$ ]] && [ -d "$JOBS/$1/builds/$numero" ]
+}
+
+# Le certificat que Jenkins présente, vu de la machine elle-même, avec le nom de Jenkins (SNI).
+servi() { # servi [OPTIONS openssl s_client…]
+	timeout 15 openssl s_client -connect 127.0.0.1:8443 -servername "$DOMAINE" "$@" < /dev/null 2>&1
+}
+
+# --------------------------------------------------------------- les étapes
+verifier_01() { # La PKI sur la machine
+	local c
+	if [ ! -d "$PKI_DEPOT" ]; then
+		pourquoi="~/mboa-pki n'existe pas : sudo labo-reinitialiser projet5"
+		return 1
+	fi
+	if ! id pki > /dev/null 2>&1 || [ ! -d "$PKI/publics" ]; then
+		pourquoi="la PKI n'est pas installée (le compte pki, /srv/pki) : cd ~/mboa-pki && sudo ./installer"
+		return 1
+	fi
+	for c in pki-init pki-emettre pki-revoquer pki-exporter pki-lister pki-renouveler; do
+		if [ ! -x "/usr/local/sbin/$c" ]; then
+			pourquoi="la commande $c manque : cd ~/mboa-pki && sudo ./installer"
+			return 1
+		fi
+	done
+	if [ ! -f /etc/sudoers.d/mboa-pki ] || ! visudo -cqf /etc/sudoers.d/mboa-pki || ! grep -q "^jenkins" /etc/sudoers.d/mboa-pki; then
+		pourquoi="la règle sudo de Jenkins manque (/etc/sudoers.d/mboa-pki) : sudo ./installer"
+		return 1
+	fi
+	if ! systemctl is-enabled --quiet pki-renouveler.timer 2> /dev/null; then
+		pourquoi="le minuteur n'est pas activé : sudo systemctl enable --now pki-renouveler.timer"
+		return 1
+	fi
+}
+
+verifier_02() { # La racine et l'intermédiaire
+	local racine="$PKI/publics/racine.crt" inter="$PKI/publics/intermediaire.crt" texte fin
+	if [ ! -f "$racine" ] || [ ! -f "$inter" ]; then
+		pourquoi="la PKI n'est pas créée : sudo pki-init"
+		return 1
+	fi
+	texte=$(openssl x509 -in "$racine" -noout -text 2> /dev/null)
+	if [ "$(openssl x509 -in "$racine" -noout -subject 2> /dev/null | cut -d= -f2-)" != \
+		"$(openssl x509 -in "$racine" -noout -issuer 2> /dev/null | cut -d= -f2-)" ] || ! grep -q "CA:TRUE" <<< "$texte"; then
+		pourquoi="publics/racine.crt n'est pas une racine (auto-signée, CA:TRUE)"
+		return 1
+	fi
+	if ! grep -q "DNS:$ESPACE" <<< "$texte"; then
+		pourquoi="la racine n'est pas limitée à $ESPACE (nameConstraints) : la PKI a-t-elle été créée pour une autre machine ?"
+		return 1
+	fi
+	if ! head -n 1 "$PKI/racine/racine.key" 2> /dev/null | grep -q "BEGIN ENCRYPTED PRIVATE KEY"; then
+		pourquoi="la clé de la racine n'est pas chiffrée : elle doit l'être (pki-init le fait)"
+		return 1
+	fi
+	if ! openssl verify -CAfile "$racine" "$inter" > /dev/null 2>&1; then
+		pourquoi="l'intermédiaire n'est pas signée par la racine"
+		return 1
+	fi
+	if ! openssl x509 -in "$inter" -noout -text 2> /dev/null | grep -q "CA:TRUE, pathlen:0"; then
+		pourquoi="l'intermédiaire doit être limitée à pathlen:0"
+		return 1
+	fi
+	if [ ! -f "$PKI/publics/crl.pem" ]; then
+		pourquoi="la CRL n'est pas publiée dans $PKI/publics/"
+		return 1
+	fi
+	fin=$(date -d "$(openssl crl -in "$PKI/publics/intermediaire.crl" -noout -nextupdate 2> /dev/null | cut -d= -f2)" +%s 2> /dev/null || echo 0)
+	if [ "$fin" -lt "$(date +%s)" ]; then
+		pourquoi="la CRL de l'intermédiaire est périmée : sudo pki-renouveler"
+		return 1
+	fi
+}
+
+verifier_03() { # Jenkins sait faire des pipelines
+	local job adresse
+	if ! compgen -G "/var/lib/jenkins/plugins/workflow-aggregator.[jh]pi" > /dev/null; then
+		pourquoi="le plugin Pipeline manque : Manage Jenkins → Plugins → Available plugins → Pipeline"
+		return 1
+	fi
+	if ! compgen -G "/var/lib/jenkins/plugins/git.[jh]pi" > /dev/null; then
+		pourquoi="le plugin Git manque : Manage Jenkins → Plugins → Available plugins → Git"
+		return 1
+	fi
+	adresse=$(g "$PKI_DEPOT" remote get-url origin)
+	case "$adresse" in
+	*github.com*) ;;
+	*)
+		pourquoi="~/mboa-pki n'est pas sur GitHub : gh repo create mboa-pki --public --source . --push"
+		return 1
+		;;
+	esac
+	if [ -z "$(g "$PKI_DEPOT" rev-parse HEAD)" ] || [ "$(g "$PKI_DEPOT" rev-parse HEAD)" != "$(g "$PKI_DEPOT" rev-parse origin/main)" ]; then
+		pourquoi="ton dernier commit de ~/mboa-pki n'est pas sur GitHub : git push"
+		return 1
+	fi
+	for job in emettre revoquer; do
+		if [ ! -f "$JOBS/pki-$job/config.xml" ]; then
+			pourquoi="le job pki-$job n'existe pas : New Item → pki-$job → Pipeline"
+			return 1
+		fi
+		if ! grep -q "CpsScmFlowDefinition" "$JOBS/pki-$job/config.xml" ||
+			! grep -q "<scriptPath>jenkins/$job.Jenkinsfile</scriptPath>" "$JOBS/pki-$job/config.xml"; then
+			pourquoi="pki-$job : Pipeline script from SCM, Script Path jenkins/$job.Jenkinsfile"
+			return 1
+		fi
+		if ! grep -q "ParametersDefinitionProperty" "$JOBS/pki-$job/config.xml"; then
+			pourquoi="pki-$job n'a pas encore ses paramètres : Build Now une fois (le build finit « not built »)"
+			return 1
+		fi
+	done
+}
+
+verifier_04() { # Le pipeline d'émission, trois types
+	local types=() ligne type trace
+	while IFS= read -r ligne; do
+		trace=$(sed -n 's/.* trace=\([^ ]*\).*/\1/p' <<< "$ligne")
+		build_reel pki-emettre "$trace" || continue
+		type=$(sed -n 's/.* type=\([^ ]*\).*/\1/p' <<< "$ligne")
+		case " ${types[*]} " in *" $type "*) ;; *) types+=("$type") ;; esac
+	done < <(grep " emettre " "$PKI/journal" 2> /dev/null)
+	if [ "${#types[@]}" -lt 3 ]; then
+		pourquoi="${#types[@]} type(s) émis par le pipeline (${types[*]:-aucun}) : il en faut trois (pki-emettre → Build with Parameters)"
+		return 1
+	fi
+}
+
+verifier_05() { # Le certificat de Jenkins, par le pipeline
+	local infos="$PKI/emis/$DOMAINE/infos"
+	if [ ! -f "$infos" ]; then
+		pourquoi="pas de certificat pour $DOMAINE : pki-emettre, CN $DOMAINE, type serveur"
+		return 1
+	fi
+	if [ "$(info "$infos" type)" != serveur ]; then
+		pourquoi="le certificat de $DOMAINE doit être de type serveur"
+		return 1
+	fi
+	if ! build_reel pki-emettre "$(info "$infos" trace)"; then
+		pourquoi="le certificat de $DOMAINE ne vient pas d'un build de pki-emettre : émets-le par le pipeline"
+		return 1
+	fi
+	if [ "$(info "$infos" renouveler)" != oui ]; then
+		pourquoi="le certificat de $DOMAINE n'est pas renouvelé tout seul : réémets-le avec RENOUVELER (et REMPLACER)"
+		return 1
+	fi
+}
+
+verifier_06() { # Ansible insère, et Jenkins présente le certificat de la PKI
+	local f sortie servi_empreinte livre_empreinte
+	if [ -z "$(g "$ANSIBLE_DEPOT" rev-parse HEAD)" ]; then
+		pourquoi="~/mboa-jenkins n'est pas un dépôt Git (le projet 4)"
+		return 1
+	fi
+	if [ -n "$(g "$ANSIBLE_DEPOT" ls-files autorite.yml pki)" ]; then
+		pourquoi="l'autorité du projet 4 est encore dans le dépôt : git rm -r autorite.yml pki"
+		return 1
+	fi
+	f="$ANSIBLE_DEPOT/roles/jenkins/tasks/certificat.yml"
+	if [ ! -f "$f" ] || ! grep -q "openssl_pkcs12" "$f" || ! grep -q "jenkins_certificat_dossier" "$f"; then
+		pourquoi="roles/jenkins/tasks/certificat.yml : le nouveau, qui insère jenkins_certificat_dossier dans le keystore"
+		return 1
+	fi
+	if grep -rqE "ownca|openssl_privatekey:|openssl_csr|x509_certificate(_pipe)?:" "$ANSIBLE_DEPOT/roles/jenkins/tasks"; then
+		pourquoi="le rôle fabrique encore une clé ou un certificat (ownca, openssl_privatekey, openssl_csr…) : il ne doit qu'insérer"
+		return 1
+	fi
+	if grep -rqs "jenkins_ca_" "$ANSIBLE_DEPOT/group_vars" "$ANSIBLE_DEPOT/roles/jenkins/defaults" "$ANSIBLE_DEPOT/roles/jenkins/tasks"; then
+		pourquoi="jenkins_ca_certificat ou jenkins_ca_cle traîne encore : supprime-les (group_vars, defaults)"
+		return 1
+	fi
+	if [ "$(g "$ANSIBLE_DEPOT" rev-parse HEAD)" != "$(g "$ANSIBLE_DEPOT" rev-parse origin/main)" ] || [ -n "$(g "$ANSIBLE_DEPOT" status --porcelain)" ]; then
+		pourquoi="~/mboa-jenkins : commite et pousse tes changements (git add -A, git commit, git push)"
+		return 1
+	fi
+	if ! systemctl is-active --quiet jenkins; then
+		pourquoi="Jenkins ne tourne pas : sudo systemctl status jenkins, sudo journalctl -u jenkins -n 50"
+		return 1
+	fi
+	sortie=$(servi -showcerts -verify_hostname "$DOMAINE" -CAfile "$PKI/publics/racine.crt")
+	if ! grep -q "Verify return code: 0 (ok)" <<< "$sortie"; then
+		if grep -q "unable to verify the first certificate\|unable to get local issuer" <<< "$sortie"; then
+			pourquoi="Jenkins n'envoie pas l'intermédiaire, ou son certificat ne vient pas de ta PKI : ansible-playbook site.yml (other_certificates)"
+		else
+			pourquoi="le certificat de Jenkins ne se vérifie pas avec ta racine pour $DOMAINE : ansible-playbook site.yml --ask-vault-pass"
+		fi
+		return 1
+	fi
+	if ! grep -q "^ 1 s:" <<< "$sortie"; then
+		pourquoi="Jenkins n'envoie pas l'intermédiaire avec son certificat : chaine.pem dans le keystore (other_certificates)"
+		return 1
+	fi
+	servi_empreinte=$(openssl x509 -noout -fingerprint -sha256 <<< "$sortie" 2> /dev/null)
+	livre_empreinte=$(openssl x509 -noout -fingerprint -sha256 -in "$PKI/emis/$DOMAINE/certificat.pem" 2> /dev/null)
+	if [ -z "$servi_empreinte" ] || [ "$servi_empreinte" != "$livre_empreinte" ]; then
+		pourquoi="Jenkins ne sert pas le dernier certificat livré par la PKI : relance le déploiement (ansible-playbook site.yml)"
+		return 1
+	fi
+	if [ -e /etc/jenkins/jenkins.key ]; then
+		pourquoi="/etc/jenkins/jenkins.key (le projet 4) est encore là : la dernière tâche de certificat.yml la supprime"
+		return 1
+	fi
+}
+
+verifier_07() { # Le pipeline de révocation
+	local ligne trace serie trouve=""
+	while IFS= read -r ligne; do
+		trace=$(sed -n 's/.* trace=\([^ ]*\).*/\1/p' <<< "$ligne")
+		build_reel pki-revoquer "$trace" || continue
+		serie=$(sed -n 's/.* serie=\([0-9A-F]*\).*/\1/p' <<< "$ligne")
+		[ -n "$serie" ] && trouve=$serie
+	done < <(grep " revoquer " "$PKI/journal" 2> /dev/null)
+	if [ -z "$trouve" ]; then
+		pourquoi="aucun certificat révoqué par un build de pki-revoquer (Build with Parameters, puis Révoquer)"
+		return 1
+	fi
+	if ! openssl crl -in "$PKI/publics/intermediaire.crl" -noout -text 2> /dev/null | grep -q "Serial Number: $trouve"; then
+		pourquoi="la série $trouve n'est pas dans la CRL publiée : sudo pki-renouveler (qui republie la CRL)"
+		return 1
+	fi
+}
+
+verifier_08() { # L'incident : la clé de Jenkins a fuité
+	local revoquee="" ligne serie_servie sortie
+	# Une révocation keyCompromise du certificat de Jenkins, par le pipeline.
+	while IFS= read -r ligne; do
+		build_reel pki-revoquer "$(sed -n 's/.* trace=\([^ ]*\).*/\1/p' <<< "$ligne")" || continue
+		revoquee=$(sed -n 's/.* serie=\([0-9A-F]*\).*/\1/p' <<< "$ligne")
+	done < <(grep " revoquer cn=$DOMAINE .*raison=keyCompromise" "$PKI/journal" 2> /dev/null)
+	if [ -z "$revoquee" ]; then
+		pourquoi="le certificat de $DOMAINE n'a pas été révoqué (keyCompromise) par pki-revoquer"
+		return 1
+	fi
+	sortie=$(servi)
+	serie_servie=$(openssl x509 -noout -serial <<< "$sortie" 2> /dev/null | cut -d= -f2)
+	if [ -z "$serie_servie" ]; then
+		pourquoi="Jenkins ne répond pas en HTTPS sur 8443"
+		return 1
+	fi
+	if [ "$serie_servie" = "$revoquee" ]; then
+		pourquoi="Jenkins sert encore le certificat révoqué : pki-emettre (un nouveau), puis ansible-playbook site.yml"
+		return 1
+	fi
+	if [ "$(awk -F'\t' -v s="$serie_servie" '$4 == s { print $1 }' "$PKI/intermediaire/index.txt")" != V ]; then
+		pourquoi="le certificat que sert Jenkins n'est pas un certificat valide de ta PKI"
+		return 1
+	fi
+	if [ "$(openssl x509 -noout -pubkey <<< "$sortie" 2> /dev/null)" = \
+		"$(openssl x509 -noout -pubkey -in "$PKI/publics/certs/$revoquee.pem" 2> /dev/null)" ]; then
+		pourquoi="le nouveau certificat garde la clé compromise : réémets-le par le pipeline (nouvelle clé)"
+		return 1
+	fi
+}
+
+verifier_09() { # Le renouvellement, sans y penser
+	if ! systemctl is-active --quiet pki-renouveler.timer 2> /dev/null; then
+		pourquoi="le minuteur ne tourne pas : sudo systemctl enable --now pki-renouveler.timer"
+		return 1
+	fi
+	if ! grep -q " renouveler-tour " "$PKI/journal" 2> /dev/null; then
+		pourquoi="pki-renouveler n'a jamais tourné : sudo systemctl start pki-renouveler.service"
+		return 1
+	fi
+	if [ "$(info "$PKI/emis/$DOMAINE/infos" renouveler)" != oui ]; then
+		pourquoi="le certificat de Jenkins n'est pas marqué « renouveler » : réémets-le avec RENOUVELER coché"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"P5-01|★  |La PKI sur ta machine|verifier_01"
+	"P5-02|★★ |La racine et l'intermédiaire|verifier_02"
+	"P5-03|★  |Jenkins sait faire des pipelines|verifier_03"
+	"P5-04|★★ |Le pipeline d'émission, trois types|verifier_04"
+	"P5-05|★★ |La racine sur ton poste, et le certificat de ton Jenkins|verifier_05"
+	"P5-06|★★ |Ansible n'invente plus de certificat : il l'insère|verifier_06"
+	"P5-07|★★ |Le pipeline de révocation|verifier_07"
+	"P5-08|★★★|L'incident : la clé de Jenkins a fuité|verifier_08"
+	"P5-09|★  |Le renouvellement, sans y penser|verifier_09"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre fonction <<< "$ticket"
+	pourquoi=""
+	if "$fonction"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("               ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+
+ligne="projet5 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sProjet 5 · des certificats sans surprise : ta PKI, ses pipelines, et Jenkins%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes étapes en entier : less /srv/mboamarket/tickets/projet5.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

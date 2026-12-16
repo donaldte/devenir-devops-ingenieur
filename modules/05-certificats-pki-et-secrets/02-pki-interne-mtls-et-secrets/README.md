@@ -55,4 +55,4 @@ Essaie d'abord sans regarder : fais les tickets, vérifie avec `labo-verifier`, 
 
 ---
 
-<sub>[← Séance 1 · Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](../01-certificats-tls) · [Module 5](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Séance 1 · Certificats TLS : chaîne de confiance, ACME et Let's Encrypt](../01-certificats-tls) · [Module 5](../) · [Sommaire](../../../README.md#programme) · [Séance 3 · Atelier — Projet 5 : des certificats sans surprise →](../03-projet-5-des-certificats-sans-surprise)</sub>

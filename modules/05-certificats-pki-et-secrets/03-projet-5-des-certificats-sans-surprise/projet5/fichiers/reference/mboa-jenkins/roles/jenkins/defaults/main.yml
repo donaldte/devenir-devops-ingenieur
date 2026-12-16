@@ -1,0 +1,14 @@
+# Le rôle jenkins : les valeurs par défaut, que l'inventaire peut changer.
+jenkins_port: 8443
+jenkins_admin: admin
+jenkins_domaine: "{{ inventory_hostname }}"
+jenkins_ouvrir_pare_feu: true
+jenkins_message: Jenkins
+
+# Le dossier où la PKI livre le certificat de Jenkins, sur la machine : cle.pem, certificat.pem,
+# chaine.pem. Le rôle l'insère dans le keystore ; il ne fabrique plus rien.
+jenkins_certificat_dossier: "/srv/pki/emis/{{ jenkins_domaine }}"
+
+# À fournir, chiffrés par Vault :
+#   jenkins_admin_mot_de_passe       le mot de passe du compte admin
+#   jenkins_keystore_mot_de_passe    celui du keystore

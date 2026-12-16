@@ -1,0 +1,13 @@
+# Java 25, la dernière LTS de Java : la variable du rôle geerlingguy.java.
+java_packages:
+  - openjdk-25-jre-headless
+
+# L'adresse de chaque Jenkins : jenkins.<nom>.formationdevops.xyz
+jenkins_domaine: "jenkins.{{ inventory_hostname }}.formationdevops.xyz"
+
+# Le bandeau en haut de Jenkins : on voit tout de suite si on est en préproduction.
+jenkins_message: "Jenkins de Mboa Market · {{ env_nom }}"
+
+# Le certificat de Jenkins : émis par la PKI de la machine (pipeline pki-emettre), livré ici.
+# Ansible ne fait que l'insérer dans le keystore.
+jenkins_certificat_dossier: "/srv/pki/emis/{{ jenkins_domaine }}"
