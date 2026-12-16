@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+# labo-verifier tp13 : vérifie le TP 13 (PostgreSQL en production : rôles, connexions, performances et
+# réplication).
+#   sudo labo-verifier tp13           le détail, ticket par ticket
+#   sudo labo-verifier tp13 --court   une ligne pour « tp.sh notes » : tp13 3/5 OPS-1301=ok …
+# Il ne change rien : il interroge les conteneurs tp13-primaire et tp13-replique avec psql, en
+# superutilisateur, par leur socket. Il ne lit ni n'affiche aucun mot de passe.
+# shellcheck disable=SC2088  # « ~/tp13 » : du texte pour l'élève, pas un chemin à développer
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp13" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp13
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 13 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+T="$MAISON/tp13"
+
+en_marche() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2> /dev/null)" = true ]; }
+sql() { # sql CONTENEUR REQUÊTE : la réponse, une valeur par ligne (rien si la base ne répond pas)
+	timeout 20 docker exec "$1" psql -U postgres -d boutique -XAtq -c "$2" 2> /dev/null
+}
+
+# Le primaire du moment : tp13-primaire, ou la réplique si elle a été promue (OPS-1305).
+PRIMAIRE=""
+for conteneur in tp13-primaire tp13-replique; do
+	if en_marche "$conteneur" && [ "$(sql "$conteneur" 'SELECT pg_is_in_recovery()')" = f ]; then
+		PRIMAIRE=$conteneur
+		break
+	fi
+done
+
+base_prete() {
+	if ! command -v docker > /dev/null; then
+		pourquoi="Docker n'est pas installé (il s'installe au TP 7)"
+		return 1
+	fi
+	if [ ! -f "$T/compose.yaml" ]; then
+		pourquoi="~/tp13 manque : sudo labo-reinitialiser tp13"
+		return 1
+	fi
+	if [ -z "$PRIMAIRE" ]; then
+		pourquoi="la base ne répond pas : cd ~/tp13 && docker compose up -d, puis docker compose ps (healthy)"
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = 'commandes'")" != 1 ]; then
+		pourquoi="la base boutique n'est pas prête : docker compose logs primaire"
+		return 1
+	fi
+}
+
+# Les tables de public auxquelles il manque quelque chose, ou qui en ont trop : « produits, clients » ou rien.
+tables_ou() { # tables_ou CONDITION_SQL_SUR_c.oid
+	sql "$PRIMAIRE" "SELECT string_agg(c.relname, ', ' ORDER BY c.relname) FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND ($1)"
+}
+
+ops1301() {
+	local role etat manque
+	base_prete || return 1
+	for role in mboa_app mboa_lecture; do
+		etat=$(sql "$PRIMAIRE" "SELECT rolcanlogin::text || rolsuper::text || rolcreaterole::text || rolcreatedb::text || rolbypassrls::text
+			FROM pg_roles WHERE rolname = '$role'")
+		case "$etat" in
+		"")
+			pourquoi="le rôle $role n'existe pas : CREATE ROLE $role LOGIN;"
+			return 1
+			;;
+		truefalsefalsefalsefalse) ;;
+		false*)
+			pourquoi="$role ne peut pas se connecter : ALTER ROLE $role LOGIN;"
+			return 1
+			;;
+		*)
+			pourquoi="$role a trop de pouvoirs (SUPERUSER, CREATEROLE, CREATEDB ou BYPASSRLS) : ALTER ROLE $role NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS;"
+			return 1
+			;;
+		esac
+		if [ "$(sql "$PRIMAIRE" "SELECT coalesce(rolpassword LIKE 'SCRAM-SHA-256\$%', false) FROM pg_authid WHERE rolname = '$role'")" != t ]; then
+			pourquoi="$role n'a pas de mot de passe SCRAM : \\password $role, dans ./pg primaire"
+			return 1
+		fi
+	done
+	if [ "$(sql "$PRIMAIRE" "SELECT has_database_privilege('public', 'boutique', 'CONNECT')")" != f ]; then
+		pourquoi="tout le monde (PUBLIC) peut encore se connecter : REVOKE CONNECT, TEMPORARY ON DATABASE boutique FROM PUBLIC;"
+		return 1
+	fi
+	for role in mboa_app mboa_lecture; do
+		if [ "$(sql "$PRIMAIRE" "SELECT has_database_privilege('$role', 'boutique', 'CONNECT')")" != t ]; then
+			pourquoi="$role ne peut plus se connecter : GRANT CONNECT ON DATABASE boutique TO $role;"
+			return 1
+		fi
+	done
+	manque=$(tables_ou "NOT (has_table_privilege('mboa_app', c.oid, 'SELECT') AND has_table_privilege('mboa_app', c.oid, 'INSERT')
+		AND has_table_privilege('mboa_app', c.oid, 'UPDATE') AND has_table_privilege('mboa_app', c.oid, 'DELETE'))")
+	if [ -n "$manque" ]; then
+		pourquoi="mboa_app ne peut pas lire et écrire : $manque (GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO mboa_app;)"
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT has_sequence_privilege('mboa_app', 'public.produits_id_seq', 'USAGE')")" != t ]; then
+		pourquoi="mboa_app ne peut pas ajouter un produit (la séquence de produits.id) : GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO mboa_app;"
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT has_schema_privilege('mboa_app', 'public', 'CREATE') OR has_schema_privilege('mboa_lecture', 'public', 'CREATE')")" != f ] ||
+		[ -n "$(tables_ou "c.relowner IN ('mboa_app'::regrole, 'mboa_lecture'::regrole)")" ]; then
+		pourquoi="mboa_app ou mboa_lecture peut créer ou modifier des tables (CREATE sur public, ou propriétaire) : il ne doit que lire et écrire les données"
+		return 1
+	fi
+	manque=$(tables_ou "NOT has_table_privilege('mboa_lecture', c.oid, 'SELECT')")
+	if [ -n "$manque" ]; then
+		pourquoi="mboa_lecture ne peut pas lire : $manque (GRANT SELECT ON ALL TABLES IN SCHEMA public TO mboa_lecture;)"
+		return 1
+	fi
+	manque=$(tables_ou "has_table_privilege('mboa_lecture', c.oid, 'INSERT') OR has_table_privilege('mboa_lecture', c.oid, 'UPDATE')
+		OR has_table_privilege('mboa_lecture', c.oid, 'DELETE') OR has_table_privilege('mboa_lecture', c.oid, 'TRUNCATE')")
+	if [ -n "$manque" ]; then
+		pourquoi="mboa_lecture peut écrire dans : $manque (REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM mboa_lecture;)"
+		return 1
+	fi
+	# Les tables de demain : les privilèges par défaut (ALTER DEFAULT PRIVILEGES).
+	if [ "$(sql "$PRIMAIRE" "SELECT count(DISTINCT a.privilege_type) FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+		WHERE d.defaclobjtype = 'r' AND d.defaclnamespace IN (0, 'public'::regnamespace) AND a.grantee = 'mboa_app'::regrole
+		AND a.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')")" != 4 ] ||
+		[ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+		WHERE d.defaclobjtype = 'r' AND d.defaclnamespace IN (0, 'public'::regnamespace) AND a.grantee = 'mboa_lecture'::regrole
+		AND a.privilege_type = 'SELECT'")" -lt 1 ]; then
+		pourquoi="les tables de demain ne sont pas prévues : ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT … TO mboa_app (et mboa_lecture)"
+		return 1
+	fi
+}
+
+ops1302() {
+	local limite
+	base_prete || return 1
+	limite=$(sql "$PRIMAIRE" "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'mboa_app'")
+	if [ -z "$limite" ]; then
+		pourquoi="le rôle mboa_app n'existe pas (OPS-1301)"
+		return 1
+	fi
+	if [ "$limite" -lt 1 ] || [ "$limite" -gt 50 ]; then
+		pourquoi="mboa_app n'a pas de limite de connexions (-1 : illimité) : ALTER ROLE mboa_app CONNECTION LIMIT 20;"
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) AS r(reglage)
+		WHERE s.setrole = 'mboa_app'::regrole AND r.reglage ~ '^idle_in_transaction_session_timeout=[1-9]'")" -lt 1 ]; then
+		pourquoi="mboa_app peut garder une transaction ouverte sans fin : ALTER ROLE mboa_app SET idle_in_transaction_session_timeout = '30s';"
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) AS r(reglage)
+		WHERE s.setrole = 'mboa_lecture'::regrole AND r.reglage ~ '^statement_timeout=[1-9]'")" -lt 1 ]; then
+		pourquoi="une requête de mboa_lecture peut durer sans fin : ALTER ROLE mboa_lecture SET statement_timeout = '5s';"
+		return 1
+	fi
+}
+
+ops1303() {
+	base_prete || return 1
+	if [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'")" != 1 ]; then
+		pourquoi="pg_stat_statements n'est pas installé dans la base : ./pg primaire -c \"CREATE EXTENSION pg_stat_statements\""
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+		WHERE i.indrelid = 'public.commandes'::regclass AND a.attname = 'client_id' AND NOT i.indisvalid")" != 0 ]; then
+		pourquoi="un index sur client_id est invalide (CREATE INDEX CONCURRENTLY interrompu) : DROP INDEX CONCURRENTLY …, puis recommence"
+		return 1
+	fi
+	if [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+		WHERE i.indrelid = 'public.commandes'::regclass AND a.attname = 'client_id' AND i.indisvalid")" -lt 1 ]; then
+		pourquoi="aucun index sur commandes (client_id …) : CREATE INDEX CONCURRENTLY commandes_client_cree_idx ON commandes (client_id, cree_le DESC);"
+		return 1
+	fi
+	if ! sql "$PRIMAIRE" "EXPLAIN SELECT id, produit_id, quantite, total, cree_le FROM commandes
+		WHERE client_id = 4242 ORDER BY cree_le DESC LIMIT 20" | grep -qE "Index Scan|Index Only Scan|Bitmap Index Scan"; then
+		pourquoi="le rapport ne passe toujours pas par l'index : ANALYZE commandes; puis EXPLAIN"
+		return 1
+	fi
+}
+
+ops1304() {
+	local en_recuperation
+	if ! docker inspect tp13-replique > /dev/null 2>&1; then
+		pourquoi="la réplique n'existe pas : docker compose --profile replique up -d replique"
+		return 1
+	fi
+	if ! en_marche tp13-replique; then
+		pourquoi="la réplique est arrêtée : docker compose --profile replique up -d replique"
+		return 1
+	fi
+	en_recuperation=$(sql tp13-replique "SELECT pg_is_in_recovery()")
+	if [ "$en_recuperation" = f ]; then
+		return 0 # promue (OPS-1305) : elle a d'abord été une réplique
+	fi
+	if [ "$en_recuperation" != t ]; then
+		if [ -n "$PRIMAIRE" ] && [ "$(sql "$PRIMAIRE" "SELECT count(*) FROM pg_hba_file_rules
+			WHERE type LIKE 'host%' AND 'replication' = ANY (database)
+			AND ('replicateur' = ANY (user_name) OR 'all' = ANY (user_name))
+			AND coalesce(address, '') NOT IN ('127.0.0.1', '::1')")" = 0 ]; then
+			pourquoi="pg_hba.conf du primaire n'a pas de ligne « replication » pour replicateur : la réplique ne peut pas se connecter (docker compose logs replique)"
+		else
+			pourquoi="la réplique ne répond pas encore : la copie est-elle finie ? (docker compose logs replique)"
+		fi
+		return 1
+	fi
+	if [ "$(sql tp13-replique "SELECT status FROM pg_stat_wal_receiver")" != streaming ]; then
+		pourquoi="la réplique ne reçoit pas le flux du primaire : docker compose logs replique"
+		return 1
+	fi
+	if [ "$(sql tp13-primaire "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'replique_1' AND active")" != 1 ]; then
+		pourquoi="la réplique ne passe pas par son slot replique_1"
+		return 1
+	fi
+}
+
+ops1305() {
+	local bascules
+	if ! en_marche tp13-replique || [ "$(sql tp13-replique "SELECT pg_is_in_recovery()")" != f ]; then
+		pourquoi="la réplique n'est pas promue : docker compose stop primaire, puis ./pg replique -c \"SELECT pg_promote()\""
+		return 1
+	fi
+	bascules=$(sql tp13-replique "SELECT count(*) FROM incidents WHERE description ILIKE '%bascule%'")
+	if [ "${bascules:-0}" -lt 1 ]; then
+		pourquoi="le nouveau primaire n'a pas reçu d'écriture : INSERT INTO incidents (description) VALUES ('bascule …')"
+		return 1
+	fi
+	if en_marche tp13-primaire && [ "$(sql tp13-primaire "SELECT pg_is_in_recovery()")" = f ]; then
+		pourquoi="deux primaires en même temps (split-brain) : docker compose stop primaire"
+		return 1
+	fi
+}
+
+TICKETS=(
+	"OPS-1301|★★ |La boutique ne se connecte plus en superutilisateur"
+	"OPS-1302|★  |Les connexions sous contrôle"
+	"OPS-1303|★★ |La requête lente du rapport"
+	"OPS-1304|★★ |Une réplique, toujours à jour"
+	"OPS-1305|★★★|La bascule"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("                ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+ligne="tp13 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 13 · PostgreSQL en production : rôles, connexions, performances, réplication%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp13.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]

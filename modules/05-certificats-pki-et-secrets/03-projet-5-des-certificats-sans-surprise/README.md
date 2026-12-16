@@ -85,4 +85,4 @@ Essaie d'abord sans regarder : fais les étapes, vérifie avec `labo-verifier`, 
 
 ---
 
-<sub>[← Séance 2 · PKI interne, mTLS et gestion des secrets](../02-pki-interne-mtls-et-secrets) · [Module 5](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Séance 2 · PKI interne, mTLS et gestion des secrets](../02-pki-interne-mtls-et-secrets) · [Module 5](../) · [Sommaire](../../../README.md#programme) · [Module 6, séance 1 · PostgreSQL en production : rôles, connexions, performances et réplication →](../../06-donnees-sauvegardes-et-montees-de-version/01-postgresql-en-production)</sub>

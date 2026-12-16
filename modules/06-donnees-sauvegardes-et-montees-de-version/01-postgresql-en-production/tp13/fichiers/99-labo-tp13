@@ -1,0 +1,35 @@
+#!/bin/sh
+# Les tickets du TP 13 à chaque connexion (posé par tp/tp13/installer.sh).
+[ -x /usr/local/lib/labo-tp13/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp13/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp13/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp13/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 13%b · PostgreSQL en production : rôles, connexions, performances, réplication\n' "$cyan" "$gras" "$fin"
+printf '  %b────────────────────────────────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-1301|★★ |La boutique ne se connecte plus en superutilisateur
+OPS-1302|★  |Les connexions sous contrôle
+OPS-1303|★★ |La requête lente du rapport
+OPS-1304|★★ |Une réplique, toujours à jour
+OPS-1305|★★★|La bascule (pour samedi)
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier  : %bless /srv/mboamarket/tickets/tp13.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/tp13%b, puis %b./pg primaire%b\n' "$gras" "$fin" "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier tp13%b\n' "$gras" "$fin"

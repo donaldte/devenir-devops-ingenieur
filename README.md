@@ -64,7 +64,8 @@ flowchart TB
     classDef encours fill:#e0f2fe,stroke:#0e7490,color:#0c4a6e,font-weight:bold
     classDef avenir fill:#f8fafc,stroke:#94a3b8,color:#475569,stroke-dasharray:4 3
     class m1,m2,m3,m4,m5 publie
-    class m6,m7,m8,m9,m10,m11 avenir
+    class m6 encours
+    class m7,m8,m9,m10,m11 avenir
     style l1 fill:none,stroke:none
     style l2 fill:none,stroke:none
     style l3 fill:none,stroke:none
@@ -79,7 +80,7 @@ flowchart TB
 | [3 · Git et CI/CD](modules/03-git-et-ci-cd) | 3 | Projet 3 · chaque release se déploie toute seule | Publié |
 | [4 · Automatiser les serveurs avec Ansible](modules/04-automatiser-les-serveurs-avec-ansible) | 3 | Projet 4 · ton serveur reconstruit en une commande | Publié |
 | [5 · Certificats, PKI et secrets](modules/05-certificats-pki-et-secrets) | 3 | Projet 5 · des certificats sans surprise | Publié |
-| [6 · Données, sauvegardes et montées de version](modules/06-donnees-sauvegardes-et-montees-de-version) | 6 | Projets 6 et 7 · des sauvegardes prouvées, une montée de version sans perte | À venir |
+| [6 · Données, sauvegardes et montées de version](modules/06-donnees-sauvegardes-et-montees-de-version) | 6 | Projets 6 et 7 · des sauvegardes prouvées, une montée de version sans perte | En cours |
 | [7 · Infrastructure as Code avec Terraform](modules/07-infrastructure-as-code-avec-terraform) | 6 | Projet 8 · toute ton infrastructure en code | À venir |
 | [8 · Kubernetes, Helm et GitOps](modules/08-kubernetes-helm-et-gitops) | 12 | Projet 9 · ta plateforme Kubernetes en GitOps | À venir |
 | [9 · Observabilité, SRE et DevSecOps](modules/09-observabilite-sre-et-devsecops) | 6 | Projet 10 · game day, post-mortem et pipeline sécurisée | À venir |
@@ -130,7 +131,18 @@ flowchart TB
 | 2 | [PKI interne, mTLS et gestion des secrets](modules/05-certificats-pki-et-secrets/02-pki-interne-mtls-et-secrets) | TP 12 · 5 tickets |
 | 3 | [Atelier — Projet 5 : des certificats sans surprise](modules/05-certificats-pki-et-secrets/03-projet-5-des-certificats-sans-surprise) | Projet · 9 étapes |
 
-Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 6 à 11 sont listées sur la page de chaque module.
+### Module 6 · Données, sauvegardes et montées de version
+
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [PostgreSQL en production : rôles, connexions, performances et réplication](modules/06-donnees-sauvegardes-et-montees-de-version/01-postgresql-en-production) | TP 13 · 5 tickets |
+| 2 | Sauvegarder et restaurer : RPO, RTO et plan de reprise | à venir |
+| 3 | Atelier — Projet 6 : des sauvegardes prouvées par la restauration | à venir |
+| 4 | Montées de version : préparer, répéter, basculer, revenir | à venir |
+| 5 | Séance projets et rattrapage | à venir |
+| 6 | Atelier — Projet 7 : une montée de version sans perte de données | à venir |
+
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction. Les séances des modules 7 à 11 sont listées sur la page de chaque module.
 
 ## Projets
 

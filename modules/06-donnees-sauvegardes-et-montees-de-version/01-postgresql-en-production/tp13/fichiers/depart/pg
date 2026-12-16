@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# ./pg QUI [options de psql…] : psql au bon endroit, avec le bon compte.
+#   ./pg primaire      le primaire, en superutilisateur (postgres), par le socket du conteneur
+#   ./pg replique      la réplique, en superutilisateur
+#   ./pg app           le primaire vu de l'application : depuis le conteneur client, compte mboa_app, mot de passe
+#   ./pg lecture       pareil, avec le compte mboa_lecture
+#   ./pg app -c "SELECT count(*) FROM commandes"
+# C'est la même chose que « docker compose exec primaire psql -U postgres -d boutique », en plus court.
+# Si PGPASSWORD est exporté dans ton shell, ./pg app et ./pg lecture le passent au conteneur (pgbench en a besoin).
+set -euo pipefail
+cd "$(dirname "$0")"
+qui=${1:-}
+[ $# -gt 0 ] && shift
+mdp=()
+[ -n "${PGPASSWORD:-}" ] && mdp=(-e PGPASSWORD)
+case "$qui" in
+primaire | replique) exec docker compose exec "$qui" psql -U postgres -d boutique "$@" ;;
+app) exec docker compose exec "${mdp[@]}" client psql -h primaire -U mboa_app -d boutique "$@" ;;
+lecture) exec docker compose exec "${mdp[@]}" client psql -h primaire -U mboa_lecture -d boutique "$@" ;;
+*)
+	sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+	exit 1
+	;;
+esac

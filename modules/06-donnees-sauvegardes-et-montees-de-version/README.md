@@ -4,18 +4,20 @@
 
 PostgreSQL en production (rôles, connexions, performances, réplication), les sauvegardes et la restauration (RPO, RTO, plan de reprise), puis les montées de version : préparer, répéter, basculer, revenir.
 
-> **À venir.** Les supports, les TP et les corrections de ce module sont publiés après les séances.
+> **En cours.** Chaque séance est publiée ici après avoir été donnée.
 
 ## Séances
 
-| N° | Séance |
-|---|---|
-| 1 | PostgreSQL en production : rôles, connexions, performances et réplication |
-| 2 | Sauvegarder et restaurer : RPO, RTO et plan de reprise |
-| 3 | Atelier — Projet 6 : des sauvegardes prouvées par la restauration |
-| 4 | Montées de version : préparer, répéter, basculer, revenir |
-| 5 | Séance projets et rattrapage |
-| 6 | Atelier — Projet 7 : une montée de version sans perte de données |
+| N° | Séance | Pratique |
+|---|---|---|
+| 1 | [PostgreSQL en production : rôles, connexions, performances et réplication](01-postgresql-en-production) | TP 13 · 5 tickets |
+| 2 | Sauvegarder et restaurer : RPO, RTO et plan de reprise | à venir |
+| 3 | Atelier — Projet 6 : des sauvegardes prouvées par la restauration | à venir |
+| 4 | Montées de version : préparer, répéter, basculer, revenir | à venir |
+| 5 | Séance projets et rattrapage | à venir |
+| 6 | Atelier — Projet 7 : une montée de version sans perte de données | à venir |
+
+Chaque séance a sa page : objectifs, support de cours, travaux pratiques et correction.
 
 ---
 

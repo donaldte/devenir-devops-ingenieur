@@ -1,0 +1,90 @@
+# TP 13 · PostgreSQL en production : une base d'entraînement de la boutique, pour tout essayer sans
+# toucher à la vraie (celle du projet 2). Rien n'écoute sur le réseau de la machine : on entre par
+# « docker compose exec » (ou ./pg). Les mots de passe sont dans .env, qui ne va jamais dans Git.
+name: tp13
+
+services:
+  # Le primaire : la base que la boutique utilise. Il reçoit toutes les écritures.
+  primaire:
+    image: postgres:18-alpine
+    container_name: tp13-primaire
+    environment:
+      POSTGRES_DB: boutique
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?il manque dans .env}
+      MOT_DE_PASSE_REPLICATION: ${MOT_DE_PASSE_REPLICATION:?il manque dans .env}   # pour initdb/02-replication.sh
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements   # chargé au démarrage du serveur : le changer demande un redémarrage
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - max_connections=50                            # 100 par défaut ; ici petit, pour voir la limite
+      - -c
+      - log_min_duration_statement=500ms              # toute requête de plus d'une demi-seconde va dans le journal
+    volumes:
+      - primaire:/var/lib/postgresql                  # depuis PostgreSQL 18 : /var/lib/postgresql (comme la boutique)
+      - ./initdb:/docker-entrypoint-initdb.d:ro       # au premier démarrage seulement (volume vide)
+      - ./sql:/tp13/sql:ro                            # les scripts de pgbench
+    networks: [tp13]
+    shm_size: 256mb                                   # la mémoire partagée des requêtes parallèles
+    healthcheck:
+      # Par le réseau (-h 127.0.0.1) : pendant l'initialisation, le serveur n'écoute que sur son socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d boutique"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+  # La réplique : une copie en lecture seule, qui rejoue en continu le journal (WAL) du primaire.
+  # Elle ne démarre qu'à la demande (OPS-1304) : docker compose --profile replique up -d replique
+  replique:
+    image: postgres:18-alpine
+    container_name: tp13-replique
+    profiles: [replique]
+    user: postgres
+    environment:
+      PGPASSWORD: ${MOT_DE_PASSE_REPLICATION:?il manque dans .env}
+    command:
+      - bash
+      - -c
+      - |
+        # Au premier démarrage, une copie complète du primaire. -R écrit la configuration de réplique
+        # (standby.signal, primary_conninfo) ; -S la fait passer par le slot replique_1.
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "La réplique : copie du primaire (pg_basebackup)…"
+          until pg_basebackup -h primaire -U replicateur -D "$$PGDATA" -R -X stream -S replique_1 -P; do
+            echo "La copie a échoué (le message est au-dessus) : nouvel essai dans 5 secondes."
+            sleep 5
+          done
+          chmod 0700 "$$PGDATA"
+        fi
+        # Les mêmes réglages que le primaire : une réplique doit pouvoir le remplacer.
+        exec postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all \
+          -c max_connections=50 -c log_min_duration_statement=500ms -c hot_standby_feedback=on
+    volumes:
+      - replique:/var/lib/postgresql
+    networks: [tp13]
+    shm_size: 256mb
+    depends_on:
+      primaire:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Le client : le côté de l'application. Il se connecte par le réseau, avec un compte et un mot de passe.
+  client:
+    image: postgres:18-alpine
+    container_name: tp13-client
+    entrypoint: ["tail", "-f", "/dev/null"]
+    init: true                                        # s'arrête tout de suite à docker compose stop
+    volumes:
+      - ./sql:/tp13/sql:ro
+    networks: [tp13]
+    restart: unless-stopped
+
+volumes:
+  primaire:
+  replique:
+
+networks:
+  tp13:
