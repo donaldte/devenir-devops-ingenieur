@@ -1,0 +1,35 @@
+#!/bin/sh
+# Les tickets du TP 14 à chaque connexion (posé par tp/tp14/installer.sh).
+[ -x /usr/local/lib/labo-tp14/verifier ] || exit 0
+cyan='\033[36m'
+gras='\033[1m'
+gris='\033[2m'
+vert='\033[32m'
+fin='\033[0m'
+dernier=""
+quand=""
+if [ -r /var/lib/labo-tp14/dernier-score ]; then
+	dernier=$(sed -n 1p /var/lib/labo-tp14/dernier-score)
+	quand=$(sed -n 2p /var/lib/labo-tp14/dernier-score)
+fi
+printf '\n'
+printf '  %b%bTP 14%b · Sauvegarder et restaurer : RPO, RTO et plan de reprise\n' "$cyan" "$gras" "$fin"
+printf '  %b────────────────────────────────────────────────────────────────────%b\n' "$gris" "$fin"
+while IFS='|' read -r numero etoiles titre; do
+	marque="${gris}·${fin}"
+	case " $dernier " in *" $numero=ok "*) marque="${vert}✓${fin}" ;; esac
+	printf "  %b  %s  %s  %s\n" "$marque" "$etoiles" "$numero" "$titre"
+done << 'TICKETS'
+OPS-1401|★  |Les chiffres que le directeur demande
+OPS-1402|★★ |Restaurer à côté, sans toucher à la boutique
+OPS-1403|★★ |L'essai de restauration, en une commande
+OPS-1404|★  |Garder une semaine, pas une heure
+OPS-1405|★★ |L'exercice : tous les prix à 0
+TICKETS
+printf '\n'
+if [ -n "$dernier" ]; then
+	printf '  Dernière vérification : %b%s%b %b(le %s)%b\n' "$gras" "$(echo "$dernier" | cut -d' ' -f2)" "$fin" "$gris" "$quand" "$fin"
+fi
+printf '  Les tickets en entier  : %bless /srv/mboamarket/tickets/tp14.md%b\n' "$gras" "$fin"
+printf '  Ton dossier de travail : %bcd ~/tp14%b, puis %bless PLAN-DE-REPRISE.md%b\n' "$gras" "$fin" "$gras" "$fin"
+printf '  Vérifier ton travail   : %bsudo labo-verifier tp14%b\n' "$gras" "$fin"

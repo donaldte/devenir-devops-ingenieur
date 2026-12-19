@@ -2,7 +2,7 @@
 # labo.sh : le labo de la formation « Devenir DevOps », sur ta propre machine Ubuntu 24.04.
 #
 #   sudo ./labo.sh preparer [prénom] [--domaine DOMAINE]   une fois : ton compte, le nom de la machine, ton domaine
-#   sudo ./labo.sh installer <tp>                          installe un TP ou un projet (tp01 … tp13, projet1, projet2, projet4, projet5)
+#   sudo ./labo.sh installer <tp>                          installe un TP ou un projet (tp01 … tp14, projet1, projet2, projet4, projet5)
 #   sudo ./labo.sh reinitialiser <tp>                      remet un TP à zéro (ton travail est mis de côté, pas effacé)
 #   ./labo.sh liste                                        les TP et les projets, module par module
 #
@@ -80,6 +80,7 @@ titre_de() { # titre_de <dossier du kit>
 	tp11) echo "Certificats TLS : lire, surveiller, prévenir" ;;
 	tp12) echo "La PKI de Mboa Market : HTTPS et mTLS" ;;
 	tp13) echo "PostgreSQL en production : rôles, connexions, performances, réplication" ;;
+	tp14) echo "Sauvegarder et restaurer : RPO, RTO et plan de reprise" ;;
 	projet1) echo "Projet 1 · ton serveur durci et automatisé" ;;
 	projet2) echo "Projet 2 · la boutique complète en Docker Compose" ;;
 	projet4) echo "Projet 4 · Jenkins en HTTPS, par Ansible et GitHub Actions" ;;
@@ -271,7 +272,7 @@ installer() {
 	local tp option="${2:-}" kit d
 	local options=()
 	tp=$(normaliser "$1")
-	[[ $tp =~ $NOM_TP ]] || erreur "« $1 » : donne un TP (tp01 … tp13) ou un projet (projet1, projet2, projet4, projet5). La liste : ./labo.sh liste"
+	[[ $tp =~ $NOM_TP ]] || erreur "« $1 » : donne un TP (tp01 … tp14) ou un projet (projet1, projet2, projet4, projet5). La liste : ./labo.sh liste"
 	kit=$(kit_de "$tp") || erreur "pas de $tp dans ce dépôt. La liste : ./labo.sh liste"
 	verifier_machine
 	avertir_domaine "$tp"

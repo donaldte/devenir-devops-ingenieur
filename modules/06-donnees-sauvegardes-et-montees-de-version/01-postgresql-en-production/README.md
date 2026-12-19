@@ -56,4 +56,4 @@ Elle est publiée ici après la date limite du devoir (OPS-1305). D'ici là : le
 
 ---
 
-<sub>[← Module 5, séance 3 · Atelier — Projet 5 : des certificats sans surprise](../../05-certificats-pki-et-secrets/03-projet-5-des-certificats-sans-surprise) · [Module 6](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Module 5, séance 3 · Atelier — Projet 5 : des certificats sans surprise](../../05-certificats-pki-et-secrets/03-projet-5-des-certificats-sans-surprise) · [Module 6](../) · [Sommaire](../../../README.md#programme) · [Séance 2 · Sauvegarder et restaurer : RPO, RTO et plan de reprise →](../02-sauvegarder-et-restaurer)</sub>

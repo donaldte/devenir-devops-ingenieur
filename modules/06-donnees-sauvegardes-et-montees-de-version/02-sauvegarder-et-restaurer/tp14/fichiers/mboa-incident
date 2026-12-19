@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# mboa-incident : l'exercice du TP 14 (OPS-1405), sur la vraie boutique du projet 2.
+#   sudo mboa-incident
+# Une vendeuse ajoute un produit, puis un « script de promotion » se trompe et met TOUS les prix à 0.
+# Avant, une copie de secours de la base est gardée dans /var/lib/labo-tp14 (le filet du formateur,
+# si l'exercice tournait mal). Posé par tp/tp14/installer.sh.
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+VAR=/var/lib/labo-tp14
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo mboa-incident" >&2
+	exit 1
+fi
+
+conteneur() { # conteneur SERVICE : le conteneur de la boutique (le projet compose « mboa-market »)
+	docker ps -q --filter label=com.docker.compose.project=mboa-market \
+		--filter "label=com.docker.compose.service=$1" | head -n 1
+}
+db=$(conteneur db)
+redis=$(conteneur redis)
+if [ -z "$db" ]; then
+	echo "La base de la boutique ne tourne pas : cd ~/mboa-market && sudo docker compose up -d" >&2
+	exit 1
+fi
+sql() { # le SQL lu sur l'entrée, joué dans la base de la boutique
+	docker exec -i "$db" sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+}
+
+payants=$(echo 'SELECT count(*) FROM produits WHERE prix > 0' | sql)
+if [ "$payants" -eq 0 ]; then
+	echo "Les prix sont déjà tous à 0 : restaure d'abord la boutique (cd ~/mboa-market && sudo ./restaurer.sh)" >&2
+	exit 1
+fi
+
+install -d -m 700 "$VAR"
+quand=$(date +%Y%m%d-%H%M%S)
+
+# 1. Le filet : une copie de la base, gardée à part, au cas où.
+docker exec "$db" sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > "$VAR/filet-$quand.sql.gz"
+gzip -t "$VAR/filet-$quand.sql.gz"
+
+# 2. Ce qu'il y avait avant : l'id et le prix de chaque produit (labo-verifier compare avec).
+echo "SELECT id || ' ' || prix FROM produits ORDER BY id" | sql > "$VAR/avant-incident"
+
+# 3. L'incident : un produit ajouté, puis tous les prix à 0. Le cache est vidé : le site le montre tout de suite.
+echo "INSERT INTO produits (nom, prix) VALUES ('Plantain mûr (le régime)', 2500)" | sql > /dev/null
+echo "UPDATE produits SET prix = 0" | sql > /dev/null
+if [ -n "$redis" ]; then
+	docker exec "$redis" redis-cli DEL produits > /dev/null || true
+fi
+
+heure=$(TZ=Africa/Douala date '+%H:%M:%S')
+printf '%s\n' "$heure" > "$VAR/heure-incident"
+cat << FIN
+
+  Incident à $heure (heure de Douala, comme les noms des sauvegardes).
+
+  Juste avant, une vendeuse a ajouté un produit : « Plantain mûr (le régime) », 2 500 F.
+  Puis le script de promotion s'est trompé : TOUS les prix de la boutique sont à 0 F.
+
+  Le chronomètre tourne. Suis ton plan de reprise : ~/tp14/PLAN-DE-REPRISE.md
+FIN

@@ -11,7 +11,7 @@ PostgreSQL en production (rôles, connexions, performances, réplication), les s
 | N° | Séance | Pratique |
 |---|---|---|
 | 1 | [PostgreSQL en production : rôles, connexions, performances et réplication](01-postgresql-en-production) | TP 13 · 5 tickets |
-| 2 | Sauvegarder et restaurer : RPO, RTO et plan de reprise | à venir |
+| 2 | [Sauvegarder et restaurer : RPO, RTO et plan de reprise](02-sauvegarder-et-restaurer) | TP 14 · 5 tickets |
 | 3 | Atelier — Projet 6 : des sauvegardes prouvées par la restauration | à venir |
 | 4 | Montées de version : préparer, répéter, basculer, revenir | à venir |
 | 5 | Séance projets et rattrapage | à venir |

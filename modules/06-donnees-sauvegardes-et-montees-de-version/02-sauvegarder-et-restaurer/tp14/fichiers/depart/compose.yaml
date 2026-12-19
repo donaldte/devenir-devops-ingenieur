@@ -1,0 +1,32 @@
+# TP 14 : le serveur d'essai. On y restaure les sauvegardes de la boutique pour prouver qu'elles
+# marchent, sans jamais toucher à la boutique.
+#
+#   docker compose up -d --wait     le démarre : un PostgreSQL 18 vide, aucun port ouvert sur la machine
+#   docker compose exec essai sh    un shell dedans : les sauvegardes de la boutique sont dans /sauvegardes
+#   docker compose down -v          l'efface, avec sa base (les sauvegardes de la boutique ne bougent pas)
+#
+# Les valeurs viennent de .env, écrit par l'installation du TP (il ne va jamais dans Git).
+name: tp14
+
+services:
+  essai:
+    image: postgres:18-alpine                      # la même version que la boutique
+    container_name: tp14-essai
+    environment:
+      # Le même nom de compte qu'en production : la sauvegarde contient « OWNER TO <ce nom> ».
+      POSTGRES_USER: ${UTILISATEUR:?il manque dans .env}
+      POSTGRES_PASSWORD: ${MOT_DE_PASSE_ESSAI:?il manque dans .env}
+      PGUSER: ${UTILISATEUR}                       # psql, createdb, dropdb : ce compte, sans -U
+    volumes:
+      # Les sauvegardes de la boutique, en lecture seule : l'essai ne peut rien y abîmer.
+      - ${DOSSIER_SAUVEGARDES:?il manque dans .env}:/sauvegardes:ro
+      - essai:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  essai:

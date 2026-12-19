@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# labo-verifier tp14 : vérifie le TP 14 (sauvegarder et restaurer : RPO, RTO et plan de reprise).
+#   sudo labo-verifier tp14           le détail, ticket par ticket
+#   sudo labo-verifier tp14 --court   une ligne pour « tp.sh notes » : tp14 3/5 OPS-1401=ok …
+# Il lit le plan de reprise, l'âge des sauvegardes, la base du serveur d'essai et celle de la boutique,
+# et lance essai-restauration.sh en tant que l'élève (OPS-1403). Il ne change rien à la boutique,
+# et n'affiche aucun mot de passe.
+# shellcheck disable=SC2088  # « ~/tp14 » : du texte pour l'élève, pas un chemin à développer
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+court=0
+[ "${1:-}" = --court ] && court=1
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Lance-le avec sudo : sudo labo-verifier tp14" >&2
+	exit 1
+fi
+VAR=/var/lib/labo-tp14
+if [ ! -f "$VAR/installe" ]; then
+	echo "Le TP 14 n'est pas installé sur cette machine." >&2
+	exit 1
+fi
+ELEVE=$(cat "$VAR/eleve" 2> /dev/null || hostname -s)
+MAISON=$(getent passwd "$ELEVE" | cut -d: -f6)
+T="$MAISON/tp14"
+PLAN="$T/PLAN-DE-REPRISE.md"
+DOSSIER=$(sed -n 's/^DOSSIER_SAUVEGARDES=//p' "$T/.env" 2> /dev/null | tail -n 1)
+DOSSIER=${DOSSIER:-/var/backups/mboa-market}
+ARCHIVES=/var/backups/mboa-market-archives
+
+en_marche() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2> /dev/null)" = true ]; }
+boutique() { # boutique SERVICE : le conteneur de ce service de la boutique (projet compose mboa-market)
+	docker ps -q --filter label=com.docker.compose.project=mboa-market \
+		--filter "label=com.docker.compose.service=$1" 2> /dev/null | head -n 1
+}
+sql_boutique() { # la réponse d'une requête dans la base de la boutique
+	local db
+	db=$(boutique db)
+	[ -n "$db" ] || return 1
+	# shellcheck disable=SC2016  # les $ sont pour le shell du conteneur
+	timeout 20 docker exec "$db" sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"' sh "$1" 2> /dev/null
+}
+sql_essai() { # la réponse d'une requête dans la base boutique du serveur d'essai
+	timeout 20 docker exec tp14-essai psql -X -At -d boutique -c "$1" 2> /dev/null
+}
+
+# rempli LIBELLÉ… : chaque ligne « - LIBELLÉ … : valeur » du plan a une vraie valeur.
+rempli() {
+	local libelle ligne valeur
+	if [ ! -f "$PLAN" ]; then
+		pourquoi="~/tp14/PLAN-DE-REPRISE.md manque : sudo labo-reinitialiser tp14"
+		return 1
+	fi
+	for libelle in "$@"; do
+		ligne=$(grep -m 1 -- "^- $libelle" "$PLAN")
+		valeur=$(printf '%s' "${ligne#*: }" | tr -d '[:space:]')
+		if [ -z "$ligne" ] || [ "$ligne" = "${ligne#*: }" ] || [ -z "$valeur" ] || [[ $ligne == *"À REMPLIR"* ]]; then
+			pourquoi="dans ~/tp14/PLAN-DE-REPRISE.md, remplis la ligne « $libelle »"
+			return 1
+		fi
+	done
+}
+
+ops1401() {
+	local conteneur recente
+	conteneur=$(boutique sauvegarde)
+	if [ -z "$conteneur" ]; then
+		pourquoi="le service sauvegarde de la boutique ne tourne pas : cd ~/mboa-market && sudo docker compose up -d"
+		return 1
+	fi
+	if [ ! -d "$DOSSIER" ]; then
+		pourquoi="le dossier des sauvegardes ($DOSSIER) n'existe pas : regarde DOSSIER_SAUVEGARDES dans ~/mboa-market/.env"
+		return 1
+	fi
+	recente=$(find "$DOSSIER" -maxdepth 1 -name '*.sql.gz' -mmin -3 2> /dev/null | head -n 1)
+	if [ -z "$recente" ]; then
+		pourquoi="aucune sauvegarde de moins de 3 minutes dans $DOSSIER : sudo docker compose logs --tail 20 sauvegarde"
+		return 1
+	fi
+	rempli "RPO visé" "RTO visé" "Fréquence des sauvegardes" "Durée de conservation" "Emplacement" \
+		"Copie hors de la machine"
+}
+
+ops1402() {
+	local produits
+	if ! en_marche tp14-essai; then
+		pourquoi="le serveur d'essai ne tourne pas : cd ~/tp14 && docker compose up -d --wait"
+		return 1
+	fi
+	produits=$(sql_essai "SELECT count(*) FROM produits")
+	if [ -z "$produits" ]; then
+		pourquoi="pas de table produits dans la base boutique du serveur d'essai : restaure une sauvegarde dedans"
+		return 1
+	fi
+	if [ "$produits" -lt 1 ]; then
+		pourquoi="la table produits du serveur d'essai est vide : restaure une sauvegarde qui a des produits"
+		return 1
+	fi
+	rempli "Dernier essai de restauration réussi"
+}
+
+ops1403() {
+	local script sortie
+	script="$T/essai-restauration.sh"
+	if [ ! -f "$script" ]; then
+		pourquoi="~/tp14/essai-restauration.sh n'existe pas encore"
+		return 1
+	fi
+	if [ ! -x "$script" ]; then
+		pourquoi="essai-restauration.sh n'est pas exécutable : chmod +x ~/tp14/essai-restauration.sh"
+		return 1
+	fi
+	if ! en_marche tp14-essai; then
+		pourquoi="le serveur d'essai ne tourne pas : cd ~/tp14 && docker compose up -d --wait"
+		return 1
+	fi
+	# Lancé en tant que l'élève, comme le lancera le pipeline : il doit réussir, et le dire.
+	if ! sortie=$(cd "$T" && timeout 180 runuser -u "$ELEVE" -- env HOME="$MAISON" ./essai-restauration.sh 2>&1); then
+		pourquoi="./essai-restauration.sh échoue : lance-le, et lis son message"
+		return 1
+	fi
+	if ! grep -q '^OK' <<< "$sortie"; then
+		pourquoi="./essai-restauration.sh réussit sans écrire une ligne « OK : … » : ajoute-la à la fin"
+		return 1
+	fi
+}
+
+ops1404() {
+	local script cron
+	script=/usr/local/sbin/mboa-archiver
+	cron=/etc/cron.d/mboa-archiver
+	if [ ! -x "$script" ]; then
+		pourquoi="$script manque (ou n'est pas exécutable) : sudo install -m 755 mboa-archiver $script"
+		return 1
+	fi
+	if [ "$(stat -c %U "$script")" != root ] || [ -n "$(find "$script" -perm /022)" ]; then
+		pourquoi="$script est lancé par root : il doit appartenir à root, et personne d'autre ne doit pouvoir l'écrire"
+		return 1
+	fi
+	if [ ! -f "$cron" ] || ! grep -Eq '^[^#]*[[:space:]]root[[:space:]]+/usr/local/sbin/mboa-archiver' "$cron"; then
+		pourquoi="$cron doit lancer /usr/local/sbin/mboa-archiver, en root (la ligne du ticket)"
+		return 1
+	fi
+	if ! grep -Eq '^[0-9]{1,2}[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*[[:space:]]+root' "$cron"; then
+		pourquoi="la ligne de $cron doit le lancer chaque heure : « 7 * * * * root … »"
+		return 1
+	fi
+	if [ -z "$(find "$ARCHIVES" -maxdepth 1 -name '*.sql.gz' 2> /dev/null | head -n 1)" ]; then
+		pourquoi="aucune archive dans $ARCHIVES : lance-le une fois à la main, sudo mboa-archiver"
+		return 1
+	fi
+	if [ -n "$(find "$ARCHIVES" -maxdepth 0 -perm /077)" ]; then
+		pourquoi="$ARCHIVES contient toutes les données de la boutique : root seul doit y entrer (chmod 700)"
+		return 1
+	fi
+	rempli "Archives"
+}
+
+ops1405() {
+	local id prix maintenant manque=0 abime=0
+	if [ ! -f "$VAR/avant-incident" ]; then
+		pourquoi="l'exercice n'a pas commencé : quand ton plan est prêt, sudo mboa-incident"
+		return 1
+	fi
+	if [ -z "$(boutique db)" ]; then
+		pourquoi="la base de la boutique ne tourne pas : cd ~/mboa-market && sudo docker compose up -d"
+		return 1
+	fi
+	while read -r id prix; do
+		[ -n "$id" ] || continue
+		maintenant=$(sql_boutique "SELECT prix FROM produits WHERE id = $id")
+		if [ -z "$maintenant" ]; then
+			manque=$((manque + 1))
+		elif [ "$maintenant" != "$prix" ]; then
+			abime=$((abime + 1))
+		fi
+	done < "$VAR/avant-incident"
+	if [ "$abime" -gt 0 ]; then
+		pourquoi="$abime produits n'ont pas leur prix d'avant l'incident ($(cat "$VAR/heure-incident" 2> /dev/null)) : restaure la sauvegarde d'AVANT"
+		return 1
+	fi
+	if [ "$manque" -gt 0 ]; then
+		pourquoi="il manque $manque produits d'avant l'incident : prends une sauvegarde plus récente, mais d'avant l'incident"
+		return 1
+	fi
+	rempli "Date" "Incident" "RTO mesuré" "Données perdues" "Ce qui a manqué"
+}
+
+TICKETS=(
+	"OPS-1401|★  |Les chiffres que le directeur demande"
+	"OPS-1402|★★ |Restaurer à côté, sans toucher à la boutique"
+	"OPS-1403|★★ |L'essai de restauration, en une commande"
+	"OPS-1404|★  |Garder une semaine, pas une heure"
+	"OPS-1405|★★ |L'exercice : tous les prix à 0"
+)
+
+if [ -t 1 ]; then
+	vert=$'\033[32m' rouge=$'\033[31m' gras=$'\033[1m' gris=$'\033[2m' fin=$'\033[0m'
+else
+	vert="" rouge="" gras="" gris="" fin=""
+fi
+reussis=0
+paires=()
+rapport=()
+for ticket in "${TICKETS[@]}"; do
+	IFS='|' read -r numero etoiles titre <<< "$ticket"
+	pourquoi=""
+	if "ops${numero#OPS-}"; then
+		reussis=$((reussis + 1))
+		paires+=("$numero=ok")
+		rapport+=("  ${vert}✓${fin}  $etoiles  $numero  $titre")
+	else
+		paires+=("$numero=ko")
+		rapport+=("  ${rouge}✗${fin}  $etoiles  $numero  $titre")
+		rapport+=("                ${gris}→ ${pourquoi:-à faire}${fin}")
+	fi
+done
+ligne="tp14 $reussis/${#TICKETS[@]} ${paires[*]}"
+printf '%s\n%s\n' "$ligne" "$(date '+%d/%m à %H:%M')" > "$VAR/dernier-score"
+if [ "$court" = 1 ]; then
+	printf '%s\n' "$ligne"
+	exit 0
+fi
+printf '\n  %sTP 14 · Sauvegarder et restaurer : RPO, RTO et plan de reprise%s   %s(%s, %s)%s\n\n' \
+	"$gras" "$fin" "$gris" "$ELEVE" "$(date '+%d/%m à %H:%M')" "$fin"
+printf '%s\n' "${rapport[@]}"
+printf '\n  Score : %s%s/%s%s    %sLes tickets en entier : less /srv/mboamarket/tickets/tp14.md%s\n\n' \
+	"$gras" "$reussis" "${#TICKETS[@]}" "$fin" "$gris" "$fin"
+[ "$reussis" -eq "${#TICKETS[@]}" ]
