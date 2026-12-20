@@ -1,4 +1,4 @@
-# La restauration de Mboa Market, depuis une sauvegarde rangée dans les releases (projet 6).
+# La restauration de Mboa Market, depuis une sauvegarde rangée dans les releases de ce dépôt (projet 6).
 # À la main seulement : onglet Actions → Restauration → Run workflow, avec le nom de la release
 # (sauvegarde-AAAAMMJJ-HHMM), et le mot RESTAURER pour confirmer.
 name: Restauration

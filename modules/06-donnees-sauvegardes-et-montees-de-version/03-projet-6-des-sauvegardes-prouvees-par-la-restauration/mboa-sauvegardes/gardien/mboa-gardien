@@ -9,7 +9,7 @@
 #   1. authorized_keys : la clé du gardien ne lance que ce script ;
 #   2. sudoers : livreur ne le lance en root qu'avec « sauvegarde » ou « restauration » ;
 #   3. ce script : il revérifie, et ne fait que ça.
-# Posé sur la VM par : sudo install -o root -g root -m 755 deploiement/mboa-gardien /usr/local/sbin/mboa-gardien
+# Posé sur la VM par : sudo install -o root -g root -m 755 gardien/mboa-gardien /usr/local/sbin/mboa-gardien
 set -euo pipefail
 
 PRODUCTION=/srv/mboa-market          # la boutique en production (projet 3)

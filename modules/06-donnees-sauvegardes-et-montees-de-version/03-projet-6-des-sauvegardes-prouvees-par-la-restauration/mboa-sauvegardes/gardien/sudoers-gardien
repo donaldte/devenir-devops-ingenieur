@@ -1,4 +1,4 @@
 # La règle sudo du gardien. Sur la VM, vérifiée puis posée :
-#   sudo visudo -cf deploiement/sudoers-gardien && sudo install -m 440 deploiement/sudoers-gardien /etc/sudoers.d/mboa-gardien
+#   sudo visudo -cf gardien/sudoers-gardien && sudo install -m 440 gardien/sudoers-gardien /etc/sudoers.d/mboa-gardien
 # livreur lance mboa-gardien en root, sans mot de passe, avec « sauvegarde » ou « restauration », et rien d'autre.
 livreur ALL=(root) NOPASSWD: /usr/local/sbin/mboa-gardien ^(sauvegarde|restauration)$

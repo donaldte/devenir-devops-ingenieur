@@ -1,4 +1,4 @@
-# La sauvegarde de Mboa Market, hors de la VM (projet 6).
+# La sauvegarde de Mboa Market, hors de la VM (projet 6), dans son propre dépôt : mboa-sauvegardes.
 # Chaque nuit à 2 h (heure de Douala), et à la demande : onglet Actions → Sauvegarde → Run workflow.
 # La dernière sauvegarde de la VM est récupérée par ssh, chiffrée, puis rangée dans une release GitHub.
 name: Sauvegarde
@@ -43,7 +43,7 @@ jobs:
           gzip -t boutique.sql.gz              # entière ? sinon, le pipeline s'arrête ici, en rouge
           ls -lh boutique.sql.gz
 
-      - name: La chiffrer (une release d'un dépôt public est publique)
+      - name: La chiffrer, même dans un dépôt privé (elle contient toute la base)
         env:
           PHRASE: ${{ secrets.PHRASE_SAUVEGARDE }}
         run: |
@@ -61,6 +61,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           nom="sauvegarde-$(TZ=Africa/Douala date +%Y%m%d-%H%M)"
-          gh release create "$nom" boutique.sql.gz.gpg --title "$nom" --latest=false \
+          gh release create "$nom" boutique.sql.gz.gpg --title "$nom" \
             --notes "Sauvegarde chiffrée de la base de Mboa Market. Pour la restaurer : Actions → Restauration → $nom."
           echo "Sauvegarde rangée dans la release **$nom**." >> "$GITHUB_STEP_SUMMARY"
