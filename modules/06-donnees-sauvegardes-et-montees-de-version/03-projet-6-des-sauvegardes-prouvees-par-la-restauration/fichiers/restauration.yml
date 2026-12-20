@@ -1,0 +1,67 @@
+# La restauration de Mboa Market, depuis une sauvegarde rangée dans les releases (projet 6).
+# À la main seulement : onglet Actions → Restauration → Run workflow, avec le nom de la release
+# (sauvegarde-AAAAMMJJ-HHMM), et le mot RESTAURER pour confirmer.
+name: Restauration
+
+on:
+  workflow_dispatch:
+    inputs:
+      sauvegarde:
+        description: "La release à restaurer (sauvegarde-AAAAMMJJ-HHMM)"
+        required: true
+      confirmation:
+        description: "Tape RESTAURER : la base de la boutique sera remplacée"
+        required: true
+
+permissions:
+  contents: read                       # lire la release
+
+concurrency:
+  group: sauvegarde                    # jamais pendant une sauvegarde
+
+jobs:
+  restauration:
+    name: Restauration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Vérifier la demande
+        env:
+          SAUVEGARDE: ${{ inputs.sauvegarde }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [[ ! "$SAUVEGARDE" =~ ^sauvegarde-[0-9]{8}-[0-9]{4}$ ]]; then
+            echo "::error::Le nom attendu ressemble à sauvegarde-20261220-1430."
+            exit 1
+          fi
+          if [ "$CONFIRMATION" != RESTAURER ]; then
+            echo "::error::Tape RESTAURER pour confirmer."
+            exit 1
+          fi
+
+      - name: Télécharger la sauvegarde, et la déchiffrer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SAUVEGARDE: ${{ inputs.sauvegarde }}
+          PHRASE: ${{ secrets.PHRASE_SAUVEGARDE }}
+        run: |
+          gh release download "$SAUVEGARDE" --pattern boutique.sql.gz.gpg
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PHRASE" \
+            --output boutique.sql.gz --decrypt boutique.sql.gz.gpg
+          gzip -t boutique.sql.gz              # entière ? sinon, on s'arrête avant de toucher à la boutique
+
+      - name: La clé du gardien, et l'empreinte de la VM
+        env:
+          CLE: ${{ secrets.CLE_SAUVEGARDE }}
+          HOTE_CONNU: ${{ vars.HOTE_CONNU }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$CLE" | tr -d '\r' > ~/.ssh/gardien
+          chmod 600 ~/.ssh/gardien
+          printf '%s\n' "$HOTE_CONNU" > ~/.ssh/known_hosts
+
+      - name: Restaurer la boutique
+        env:
+          SERVEUR: ${{ vars.SERVEUR }}
+        run: ssh -i ~/.ssh/gardien -o IdentitiesOnly=yes -o BatchMode=yes "livreur@$SERVEUR" restauration < boutique.sql.gz

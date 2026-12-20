@@ -55,4 +55,4 @@ Elle est publiée ici après le projet 6. D'ici là : les tickets, `labo-verifie
 
 ---
 
-<sub>[← Séance 1 · PostgreSQL en production : rôles, connexions, performances et réplication](../01-postgresql-en-production) · [Module 6](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Séance 1 · PostgreSQL en production : rôles, connexions, performances et réplication](../01-postgresql-en-production) · [Module 6](../) · [Sommaire](../../../README.md#programme) · [Séance 3 · Atelier — Projet 6 : des sauvegardes prouvées par la restauration →](../03-projet-6-des-sauvegardes-prouvees-par-la-restauration)</sub>

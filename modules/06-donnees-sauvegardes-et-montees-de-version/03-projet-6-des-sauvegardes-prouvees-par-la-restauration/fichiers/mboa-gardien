@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# mboa-gardien : la sauvegarde de Mboa Market, vers GitHub et depuis GitHub (projet 6).
+#
+#   sudo mboa-gardien sauvegarde      écrit la dernière sauvegarde de la VM sur la sortie
+#   sudo mboa-gardien restauration    lit une sauvegarde sur l'entrée, et la restaure dans la boutique
+#
+# GitHub Actions le lance par ssh, sous le compte livreur, avec la clé « gardien ». Trois verrous,
+# comme mboa-deployer au projet 3 :
+#   1. authorized_keys : la clé du gardien ne lance que ce script ;
+#   2. sudoers : livreur ne le lance en root qu'avec « sauvegarde » ou « restauration » ;
+#   3. ce script : il revérifie, et ne fait que ça.
+# Posé sur la VM par : sudo install -o root -g root -m 755 deploiement/mboa-gardien /usr/local/sbin/mboa-gardien
+set -euo pipefail
+
+PRODUCTION=/srv/mboa-market          # la boutique en production (projet 3)
+SAUVEGARDES=/var/backups/mboa-market # les sauvegardes de la minute (projet 2)
+JOURNAL=/var/log/mboa-gardien.log    # chaque sortie et chaque entrée y sont notées
+
+erreur() {
+	echo "mboa-gardien : $*" >&2
+	exit 1
+}
+noter() { echo "$(date '+%F %T') $*" >> "$JOURNAL"; }
+
+[ "$(id -u)" -eq 0 ] || erreur "lance-le avec sudo"
+
+case "${1:-}" in
+sauvegarde)
+	derniere=$(find "$SAUVEGARDES" -name '*.sql.gz' | sort | tail -n 1)
+	[ -n "$derniere" ] || erreur "aucune sauvegarde dans $SAUVEGARDES"
+	gzip -t "$derniere" || erreur "$derniere est abîmée"
+	noter "sauvegarde envoyée : $(basename "$derniere")"
+	cat "$derniere"
+	;;
+restauration)
+	[ -f "$PRODUCTION/.env" ] || erreur "la boutique n'est pas dans $PRODUCTION"
+	recue=$(mktemp)
+	# Quoi qu'il arrive : on efface le fichier reçu, et la sauvegarde de la minute repart.
+	trap 'rm -f "$recue"; (cd "$PRODUCTION" && docker compose start sauvegarde > /dev/null 2>&1) || true' EXIT
+	cat > "$recue"
+	gzip -t "$recue" || erreur "la sauvegarde reçue est abîmée : la boutique n'est pas touchée"
+	cd "$PRODUCTION"
+	docker compose stop sauvegarde > /dev/null 2>&1 || true
+	# Une seule transaction : tout est restauré, ou rien ne change.
+	gunzip -c "$recue" | docker compose exec -T db sh -c \
+		'psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > /dev/null
+	docker compose exec -T redis redis-cli DEL produits > /dev/null || true # le cache des produits
+	produits=$(docker compose exec -T db sh -c \
+		'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM produits"')
+	noter "restauration faite : $produits produits"
+	echo "Restauration faite : $produits produits dans la boutique."
+	;;
+*)
+	erreur "il faut « sauvegarde » ou « restauration » (reçu : « ${1:-} »)"
+	;;
+esac

@@ -1,0 +1,66 @@
+# La sauvegarde de Mboa Market, hors de la VM (projet 6).
+# Chaque nuit à 2 h (heure de Douala), et à la demande : onglet Actions → Sauvegarde → Run workflow.
+# La dernière sauvegarde de la VM est récupérée par ssh, chiffrée, puis rangée dans une release GitHub.
+name: Sauvegarde
+
+on:
+  schedule:
+    - cron: "0 1 * * *"                # 1 h UTC = 2 h à Douala
+  workflow_dispatch:
+
+permissions:
+  contents: write                      # créer la release
+
+concurrency:
+  group: sauvegarde                    # une sauvegarde à la fois
+
+jobs:
+  sauvegarde:
+    name: Sauvegarde
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: La clé du gardien, et l'empreinte de la VM
+        env:
+          CLE: ${{ secrets.CLE_SAUVEGARDE }}
+          HOTE_CONNU: ${{ vars.HOTE_CONNU }}
+          SERVEUR: ${{ vars.SERVEUR }}
+        run: |
+          if [ -z "$CLE" ] || [ -z "$HOTE_CONNU" ] || [ -z "$SERVEUR" ]; then
+            echo "::error::Il manque le secret CLE_SAUVEGARDE, ou les variables SERVEUR et HOTE_CONNU du dépôt."
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$CLE" | tr -d '\r' > ~/.ssh/gardien
+          chmod 600 ~/.ssh/gardien
+          printf '%s\n' "$HOTE_CONNU" > ~/.ssh/known_hosts
+
+      - name: Récupérer la dernière sauvegarde de la VM
+        env:
+          SERVEUR: ${{ vars.SERVEUR }}
+        run: |
+          ssh -i ~/.ssh/gardien -o IdentitiesOnly=yes -o BatchMode=yes "livreur@$SERVEUR" sauvegarde > boutique.sql.gz
+          gzip -t boutique.sql.gz              # entière ? sinon, le pipeline s'arrête ici, en rouge
+          ls -lh boutique.sql.gz
+
+      - name: La chiffrer (une release d'un dépôt public est publique)
+        env:
+          PHRASE: ${{ secrets.PHRASE_SAUVEGARDE }}
+        run: |
+          if [ -z "$PHRASE" ]; then
+            echo "::error::Il manque le secret PHRASE_SAUVEGARDE."
+            exit 1
+          fi
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PHRASE" \
+            --symmetric --cipher-algo AES256 --output boutique.sql.gz.gpg boutique.sql.gz
+          rm boutique.sql.gz
+
+      - name: La ranger dans une release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          nom="sauvegarde-$(TZ=Africa/Douala date +%Y%m%d-%H%M)"
+          gh release create "$nom" boutique.sql.gz.gpg --title "$nom" --latest=false \
+            --notes "Sauvegarde chiffrée de la base de Mboa Market. Pour la restaurer : Actions → Restauration → $nom."
+          echo "Sauvegarde rangée dans la release **$nom**." >> "$GITHUB_STEP_SUMMARY"
