@@ -13,7 +13,7 @@ PostgreSQL en production (rôles, connexions, performances, réplication), les s
 | 1 | [PostgreSQL en production : rôles, connexions, performances et réplication](01-postgresql-en-production) | TP 13 · 5 tickets |
 | 2 | [Sauvegarder et restaurer : RPO, RTO et plan de reprise](02-sauvegarder-et-restaurer) | TP 14 · 5 tickets |
 | 3 | [Atelier — Projet 6 : des sauvegardes prouvées par la restauration](03-projet-6-des-sauvegardes-prouvees-par-la-restauration) | Projet · 7 étapes |
-| 4 | Montées de version : préparer, répéter, basculer, revenir | à venir |
+| 4 | [Montées de version : préparer, répéter, basculer, revenir](04-montees-de-version) | Pipeline CVE · exercice |
 | 5 | Séance projets et rattrapage | à venir |
 | 6 | Atelier — Projet 7 : une montée de version sans perte de données | à venir |
 

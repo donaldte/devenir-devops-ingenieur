@@ -146,4 +146,4 @@ Le dossier [`mboa-sauvegardes/`](mboa-sauvegardes) est le dépôt du projet, com
 
 ---
 
-<sub>[← Séance 2 · Sauvegarder et restaurer : RPO, RTO et plan de reprise](../02-sauvegarder-et-restaurer) · [Module 6](../) · [Sommaire](../../../README.md#programme)</sub>
+<sub>[← Séance 2 · Sauvegarder et restaurer : RPO, RTO et plan de reprise](../02-sauvegarder-et-restaurer) · [Module 6](../) · [Sommaire](../../../README.md#programme) · [Séance 4 · Montées de version : préparer, répéter, basculer, revenir →](../04-montees-de-version)</sub>

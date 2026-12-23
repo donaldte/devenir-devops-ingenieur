@@ -1,0 +1,20 @@
+# Dependabot (cours 17) : chaque semaine, une pull request par dépendance qui a une version plus récente.
+# Les alertes de sécurité : Settings → Code security → Dependabot alerts et Dependabot security updates.
+version: 2
+updates:
+  - package-ecosystem: pip               # backend/requirements.txt
+    directory: /backend
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker            # les FROM des Dockerfile
+    directories: ["/backend", "/frontend", "/sauvegarde"]
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose    # les images de compose.yaml : postgres, redis, traefik
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions    # les actions des pipelines, épinglées par SHA
+    directory: /
+    schedule:
+      interval: weekly
